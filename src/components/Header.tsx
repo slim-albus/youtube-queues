@@ -50,7 +50,7 @@ export function Header({
   }
 
   return (
-    <header className="shrink-0 bg-background/95 backdrop-blur-sm border-b border-border/80 px-2.5 py-2 z-20">
+    <header className="shrink-0 bg-background border-b border-border px-2.5 py-2 z-20">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <svg

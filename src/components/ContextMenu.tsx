@@ -79,7 +79,7 @@ export function ContextMenu({
     <div
       ref={menuRef}
       role="menu"
-      className="fixed z-50 bg-popover text-popover-foreground border border-border rounded-lg shadow-2xl py-1 text-xs w-48 select-none"
+      className="fixed z-[100] bg-popover text-popover-foreground border border-border rounded-lg shadow-2xl py-1 text-xs w-48 select-none"
       style={{
         left: `${Math.max(8, adjustedX)}px`,
         top: `${Math.max(8, adjustedY)}px`

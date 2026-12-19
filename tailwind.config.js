@@ -45,7 +45,8 @@ module.exports = {
           header: "hsl(var(--card-header) / <alpha-value>)"
         },
         surface: {
-          hover: "hsl(var(--surface-hover) / <alpha-value>)"
+          hover: "hsl(var(--surface-hover) / <alpha-value>)",
+          active: "hsl(var(--surface-active) / <alpha-value>)"
         }
       },
       borderRadius: {

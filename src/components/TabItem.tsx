@@ -6,8 +6,7 @@ import {
   cleanVideoTitle,
   cn,
   extractVideoId,
-  getThumbnailUrl,
-  hexToRgba
+  getThumbnailUrl
 } from "../lib/utils"
 
 type Tab = chrome.tabs.Tab
@@ -103,19 +102,11 @@ export function TabItem({
     }
   }
 
-  const activeAccentStyle =
-    isActive && showActiveQueueColorIndicator
-      ? {
-          borderColor: hexToRgba(groupColorHex, 0.55),
-          backgroundColor: hexToRgba(groupColorHex, 0.12)
-        }
-      : undefined
-
   return (
-    <div className="relative" role="listitem">
+    <div className="relative min-w-0" role="listitem">
       {isDragTarget && dragPosition === "before" && (
         <div
-          className="absolute -top-px left-2 right-2 h-0.5 z-10 rounded-full"
+          className="absolute -top-px left-1 right-1 h-0.5 z-10 rounded-full"
           style={{ backgroundColor: groupColorHex }}
         />
       )}
@@ -138,20 +129,17 @@ export function TabItem({
           e.preventDefault()
           onContextMenu(e, tab)
         }}
-        style={activeAccentStyle}
         className={cn(
-          "group relative flex items-center justify-between gap-2 rounded-md transition-colors motion-reduce:transition-none cursor-pointer select-none border border-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          "group relative flex items-center justify-between gap-2 rounded-lg transition-colors motion-reduce:transition-none cursor-pointer select-none min-w-0 overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           tabViewMode === "detailed" ? "px-2 py-1.5" : "px-2 py-1.5",
           isActive
-            ? showActiveQueueColorIndicator
-              ? "shadow-sm"
-              : "bg-surface-hover border-border"
-            : "hover:bg-surface-hover/75"
+            ? "bg-surface-active text-foreground"
+            : "hover:bg-surface-hover"
         )}>
         {/* Left Content */}
-        <div className="flex items-center gap-2 min-w-0 flex-1">
+        <div className="flex items-center gap-2.5 min-w-0 flex-1 overflow-hidden">
           {tabViewMode === "detailed" ? (
-            <div className="relative w-14 h-8 rounded overflow-hidden shrink-0 bg-background/80 border border-border/50 flex items-center justify-center">
+            <div className="relative w-14 h-8 rounded overflow-hidden shrink-0 bg-card border border-border flex items-center justify-center">
               {showThumb ? (
                 <img
                   src={getThumbnailUrl(videoId)}
@@ -160,7 +148,7 @@ export function TabItem({
                   onError={() => setThumbFailed(true)}
                   className={cn(
                     "w-full h-full object-cover transition-opacity motion-reduce:transition-none",
-                    isAsleep ? "grayscale opacity-60 group-hover:opacity-85" : "opacity-100"
+                    isAsleep ? "grayscale opacity-65 group-hover:opacity-90" : "opacity-100"
                   )}
                 />
               ) : (
@@ -174,7 +162,7 @@ export function TabItem({
               {isAsleep && (
                 <span
                   aria-hidden="true"
-                  className="absolute bottom-0.5 right-0.5 bg-popover/90 text-muted-foreground rounded px-0.5 py-px">
+                  className="absolute bottom-0.5 right-0.5 bg-background/90 text-muted-foreground rounded px-0.5 py-px">
                   <Moon size={8} strokeWidth={2} />
                 </span>
               )}
@@ -185,8 +173,8 @@ export function TabItem({
                 <span
                   aria-hidden="true"
                   className={cn(
-                    "w-2 h-2 rounded-full transition-transform motion-reduce:transition-none",
-                    isActive ? "scale-110" : "opacity-85"
+                    "w-2.5 h-2.5 rounded-full transition-transform motion-reduce:transition-none",
+                    isActive ? "scale-105" : "opacity-90"
                   )}
                   style={{ backgroundColor: groupColorHex }}
                 />
@@ -195,9 +183,9 @@ export function TabItem({
                   src={tab.favIconUrl || "https://www.youtube.com/favicon.ico"}
                   alt=""
                   className={cn(
-                    "w-3.5 h-3.5 rounded-sm transition-opacity motion-reduce:transition-none",
+                    "w-4 h-4 rounded-sm transition-opacity motion-reduce:transition-none",
                     isAsleep
-                      ? "grayscale opacity-50 group-hover:opacity-80"
+                      ? "grayscale opacity-60 group-hover:opacity-90"
                       : "opacity-100"
                   )}
                 />
@@ -205,13 +193,13 @@ export function TabItem({
             </div>
           )}
 
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 overflow-hidden">
             <span
               className={cn(
                 "block text-[12.5px] leading-snug transition-colors motion-reduce:transition-none",
                 tabViewMode === "detailed" ? "line-clamp-2" : "truncate",
                 isAsleep
-                  ? "text-muted-foreground/80 group-hover:text-foreground"
+                  ? "text-muted-foreground group-hover:text-foreground"
                   : isActive
                     ? "text-foreground font-medium"
                     : "text-foreground/95"
@@ -240,14 +228,14 @@ export function TabItem({
         </div>
 
         {/* Right Controls */}
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-0.5 shrink-0">
           {showAudioIndicator && (tab.audible || isMuted) && (
             <button
               type="button"
               onClick={(e) => toggleMuteTab(tab.id!, e)}
               aria-label={isMuted ? "Unmute tab" : "Mute tab"}
               aria-pressed={isMuted}
-              className="p-1 rounded hover:bg-background/70 transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="p-1 rounded-md hover:bg-background/60 transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               title={isMuted ? "Muted — Click to unmute" : "Playing — Click to mute"}>
               {isMuted ? (
                 <VolumeX
@@ -267,26 +255,16 @@ export function TabItem({
             </button>
           )}
 
-          {/* Subtle sleeping indicator on compact mode when not hovered */}
-          {tabViewMode === "compact" && isAsleep && (
-            <Moon
-              size={11}
-              strokeWidth={1.75}
-              aria-hidden="true"
-              className="text-muted-foreground/60 group-hover:hidden group-focus-within:hidden"
-            />
-          )}
-
-          {/* Unified single unload / close action button */}
+          {/* Unified single sleep / close action button on hover */}
           <button
             type="button"
             onClick={handleSingleButtonClick}
             aria-label={shouldUnloadFirst ? "Unload tab" : "Close tab"}
             className={cn(
-              "p-1 rounded opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto transition-opacity motion-reduce:transition-none hover:bg-background/80 focus-visible:opacity-100 focus-visible:pointer-events-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "p-1 rounded-md opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto transition-opacity motion-reduce:transition-none hover:bg-background/60 focus-visible:opacity-100 focus-visible:pointer-events-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               shouldUnloadFirst
                 ? "text-foreground"
-                : "text-muted-foreground hover:text-destructive"
+                : "text-muted-foreground hover:text-foreground"
             )}
             title={
               shouldUnloadFirst
@@ -304,7 +282,7 @@ export function TabItem({
 
       {isDragTarget && dragPosition === "after" && (
         <div
-          className="absolute -bottom-px left-2 right-2 h-0.5 z-10 rounded-full"
+          className="absolute -bottom-px left-1 right-1 h-0.5 z-10 rounded-full"
           style={{ backgroundColor: groupColorHex }}
         />
       )}

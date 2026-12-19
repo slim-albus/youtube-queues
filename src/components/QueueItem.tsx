@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react"
+import { createPortal } from "react-dom"
 import {
   ArrowUpDown,
   Bookmark,
@@ -12,7 +13,7 @@ import {
 } from "lucide-react"
 
 import { CloseButtonBehavior, TabViewMode } from "../lib/settings"
-import { cn, getGroupHexColor, hexToRgba } from "../lib/utils"
+import { cn, getGroupPalette } from "../lib/utils"
 import { TabItem } from "./TabItem"
 
 type TabGroup = chrome.tabGroups.TabGroup
@@ -27,6 +28,7 @@ interface Queue {
 
 interface QueueItemProps {
   queue: Queue
+  isDark: boolean
   editingGroupId: number | null
   editTitle: string
   activeTabId: number | null
@@ -67,6 +69,7 @@ interface QueueItemProps {
 
 export function QueueItem({
   queue,
+  isDark,
   editingGroupId,
   editTitle,
   activeTabId,
@@ -104,300 +107,367 @@ export function QueueItem({
   toggleMuteTab,
   onContextMenu
 }: QueueItemProps) {
-  const [menuOpen, setMenuOpen] = useState(false)
+  const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null)
+  const menuBtnRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
 
-  const groupColor = getGroupHexColor(queue.group.color)
+  const palette = getGroupPalette(queue.group.color, isDark)
   const loadedCount = queue.tabs.filter((t) => !t.discarded).length
   const audioTabs = queue.tabs.filter((t) => t.audible || t.mutedInfo?.muted)
   const allAudioMuted =
     audioTabs.length > 0 && audioTabs.every((t) => t.mutedInfo?.muted)
   const isEditing = editingGroupId === queue.group.id
+  const menuOpen = menuPos !== null
 
   useEffect(() => {
     if (!menuOpen) return
     const handleOutside = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setMenuOpen(false)
+      const target = e.target as Node
+      if (
+        menuRef.current &&
+        !menuRef.current.contains(target) &&
+        menuBtnRef.current &&
+        !menuBtnRef.current.contains(target)
+      ) {
+        setMenuPos(null)
       }
     }
     const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMenuOpen(false)
+      if (e.key === "Escape") setMenuPos(null)
     }
+    const handleResizeOrScroll = () => setMenuPos(null)
+
     document.addEventListener("mousedown", handleOutside)
     document.addEventListener("keydown", handleEsc)
+    window.addEventListener("resize", handleResizeOrScroll)
     return () => {
       document.removeEventListener("mousedown", handleOutside)
       document.removeEventListener("keydown", handleEsc)
+      window.removeEventListener("resize", handleResizeOrScroll)
     }
   }, [menuOpen])
 
-  const cardStyle = showQueueColorTint
-    ? { borderColor: hexToRgba(groupColor, 0.28) }
-    : undefined
+  const openOverflowMenu = (e: React.MouseEvent) => {
+    e.stopPropagation()
+    if (menuOpen) {
+      setMenuPos(null)
+      return
+    }
+    const rect = menuBtnRef.current?.getBoundingClientRect()
+    if (!rect) return
+    const menuWidth = 176
+    const menuHeight = loadedCount > 0 ? 256 : 226
+    const x = Math.max(8, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8))
+    const fitsBelow = rect.bottom + 4 + menuHeight <= window.innerHeight - 8
+    const y = fitsBelow
+      ? rect.bottom + 4
+      : Math.max(8, rect.top - menuHeight - 4)
+    setMenuPos({ x, y })
+  }
 
-  const headerStyle = showQueueColorTint
+  const pillStyle = showQueueColorTint
     ? {
-        backgroundColor: hexToRgba(groupColor, 0.1),
-        borderBottomColor: isCollapsed
-          ? "transparent"
-          : hexToRgba(groupColor, 0.22)
+        backgroundColor: palette.pillBg,
+        color: palette.pillText
       }
     : undefined
 
   return (
     <section
       aria-label={`${queue.group.title || "Unnamed"} queue`}
-      style={cardStyle}
-      className="bg-card border border-border rounded-lg transition-colors motion-reduce:transition-none">
-      {/* Queue Header — Chevron intentionally removed per UX preference; color bar indicates state */}
+      className="min-w-0">
+      {/* Chrome Vertical Tabs style solid pill header (no dropdown chevron) */}
       <div
-        role="button"
-        tabIndex={0}
-        aria-expanded={!isCollapsed}
-        style={headerStyle}
-        onClick={() => {
-          if (!isEditing) toggleCollapse(queue)
-        }}
-        onKeyDown={(e) => {
-          if (isEditing) return
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault()
-            toggleCollapse(queue)
-          }
-        }}
         className={cn(
-          "px-2.5 py-2 flex items-center justify-between gap-2 cursor-pointer transition-colors motion-reduce:transition-none group/header focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-          showQueueColorTint ? "hover:brightness-110" : "bg-card-header hover:bg-surface-hover",
-          isCollapsed ? "rounded-lg" : "rounded-t-lg border-b border-border/70",
-          stickyHeaders ? "sticky top-0 backdrop-blur-sm" : "relative",
-          menuOpen ? "z-30" : stickyHeaders && "z-10"
+          stickyHeaders ? "sticky top-0 z-20 bg-background py-0.5" : "py-0.5"
         )}>
-        {/* Left: Color State Bar + Title */}
-        <div className="flex items-center gap-2.5 flex-1 min-w-0">
-          <span
-            aria-hidden="true"
-            style={{ backgroundColor: groupColor }}
-            className={cn(
-              "w-1 rounded-full shrink-0 transition-all motion-reduce:transition-none",
-              isCollapsed ? "h-2.5 opacity-60" : "h-4 opacity-100"
-            )}
-          />
-
-          {isEditing ? (
-            <input
-              autoFocus
-              aria-label="Queue name"
-              className="bg-input border border-border text-foreground px-2 py-0.5 rounded text-[13px] font-medium w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              value={editTitle}
-              onChange={(e) => setEditTitle(e.target.value)}
-              onClick={(e) => e.stopPropagation()}
-              onBlur={() => saveRename(queue.group.id)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  saveRename(queue.group.id)
-                } else if (e.key === "Escape") {
-                  cancelRename()
-                }
-              }}
-            />
-          ) : (
-            <h2 className="font-semibold text-foreground truncate text-[13px] leading-none">
-              {queue.group.title || "Unnamed"}
-            </h2>
-          )}
-        </div>
-
-        {/* Right: Audio badge (when active) + Hover Actions + Tab Count */}
-        <div className="flex items-center shrink-0 gap-1">
-          {showAudioIndicator && audioTabs.length > 0 && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation()
-                toggleQueueMute(queue)
-              }}
-              aria-label={allAudioMuted ? "Unmute queue" : "Mute queue"}
-              className="p-1 rounded hover:bg-background/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              title={allAudioMuted ? "Unmute queue" : "Mute queue"}>
-              {allAudioMuted ? (
-                <VolumeX size={13} strokeWidth={1.75} className="text-rose-400" aria-hidden="true" />
-              ) : (
-                <Volume2
-                  size={13}
-                  strokeWidth={1.75}
-                  className="text-emerald-500 dark:text-emerald-400"
-                  aria-hidden="true"
-                />
-              )}
-            </button>
-          )}
-
-          <span
-            className={cn(
-              "text-[11px] font-medium tabular-nums select-none min-w-[1.25rem] text-right transition-colors",
-              loadedCount > 0 ? "text-foreground/90" : "text-muted-foreground"
-            )}
-            title={
-              loadedCount > 0
-                ? `${queue.tabs.length} total (${loadedCount} active)`
-                : `${queue.tabs.length} total (all asleep)`
-            }>
-            {queue.tabs.length}
-          </span>
-
-          {/* Overflow actions menu (revealed on hover/focus or while open) */}
-          <div
-            ref={menuRef}
-            className={cn(
-              "relative flex items-center overflow-visible transition-all duration-150 motion-reduce:transition-none",
-              menuOpen
-                ? "max-w-16 opacity-100"
-                : "max-w-0 opacity-0 pointer-events-none group-hover/header:max-w-16 group-hover/header:opacity-100 group-hover/header:pointer-events-auto group-focus-within/header:max-w-16 group-focus-within/header:opacity-100 group-focus-within/header:pointer-events-auto"
-            )}>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation()
-                setMenuOpen((prev) => !prev)
-              }}
-              aria-label={`More actions for ${queue.group.title || "Unnamed"}`}
-              aria-expanded={menuOpen}
-              className="text-muted-foreground hover:text-foreground p-1 rounded hover:bg-background/60 transition-colors ml-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              title="Queue actions">
-              <MoreHorizontal size={14} strokeWidth={1.75} aria-hidden="true" />
-            </button>
-
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation()
-                deleteQueue(queue)
-              }}
-              aria-label={`Delete queue ${queue.group.title || "Unnamed"}`}
-              className="text-muted-foreground hover:text-destructive p-1 rounded hover:bg-background/60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              title="Delete queue">
-              <Trash2 size={13} strokeWidth={1.75} aria-hidden="true" />
-            </button>
-
-            {menuOpen && (
-              <div
-                onClick={(e) => e.stopPropagation()}
-                className="absolute right-0 top-full mt-1 z-40 w-44 bg-popover text-popover-foreground border border-border rounded-lg shadow-xl py-1 text-xs">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMenuOpen(false)
-                    focusQueue(queue)
-                  }}
-                  className="w-full text-left px-2.5 py-1.5 hover:bg-surface-hover flex items-center gap-2 transition-colors">
-                  <Play size={13} strokeWidth={1.75} className="text-muted-foreground" aria-hidden="true" />
-                  <span>Open first video</span>
-                </button>
-
-                {loadedCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMenuOpen(false)
-                      sleepQueue(queue)
-                    }}
-                    className="w-full text-left px-2.5 py-1.5 hover:bg-surface-hover flex items-center gap-2 transition-colors">
-                    <Moon size={13} strokeWidth={1.75} className="text-muted-foreground" aria-hidden="true" />
-                    <span>Sleep entire queue</span>
-                  </button>
+        <div
+          role="button"
+          tabIndex={0}
+          aria-expanded={!isCollapsed}
+          style={pillStyle}
+          onClick={() => {
+            if (!isEditing) toggleCollapse(queue)
+          }}
+          onKeyDown={(e) => {
+            if (isEditing) return
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault()
+              toggleCollapse(queue)
+            }
+          }}
+          className={cn(
+            "px-2.5 py-1.5 rounded-lg flex items-center justify-between gap-2 cursor-pointer transition-all motion-reduce:transition-none group/header select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring min-w-0",
+            showQueueColorTint
+              ? "hover:brightness-95 active:brightness-90"
+              : "bg-surface-active text-foreground hover:bg-surface-hover"
+          )}>
+          {/* Left: Title (with optional colored dot only when solid pill is off) */}
+          <div className="flex items-center gap-2 flex-1 min-w-0">
+            {!showQueueColorTint && (
+              <span
+                aria-hidden="true"
+                style={{ backgroundColor: palette.line }}
+                className={cn(
+                  "w-2 h-2 rounded-full shrink-0 transition-opacity",
+                  isCollapsed ? "opacity-60" : "opacity-100"
                 )}
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMenuOpen(false)
-                    archiveQueue(queue)
-                  }}
-                  className="w-full text-left px-2.5 py-1.5 hover:bg-surface-hover flex items-center gap-2 transition-colors">
-                  <Bookmark size={13} strokeWidth={1.75} className="text-muted-foreground" aria-hidden="true" />
-                  <span>Save to archive</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    setMenuOpen(false)
-                    startRename(queue.group, e)
-                  }}
-                  className="w-full text-left px-2.5 py-1.5 hover:bg-surface-hover flex items-center gap-2 transition-colors">
-                  <Pencil size={13} strokeWidth={1.75} className="text-muted-foreground" aria-hidden="true" />
-                  <span>Rename queue</span>
-                </button>
-
-                <div className="my-1 border-t border-border/70" />
-                <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                  <ArrowUpDown size={10} strokeWidth={1.75} aria-hidden="true" />
-                  <span>Sort</span>
-                </div>
-
-                {(
-                  [
-                    { mode: "title", label: "Title (A–Z)" },
-                    { mode: "active_first", label: "Active first" },
-                    { mode: "asleep_first", label: "Asleep first" },
-                    { mode: "reverse", label: "Reverse order" }
-                  ] as const
-                ).map((item) => (
-                  <button
-                    key={item.mode}
-                    type="button"
-                    onClick={() => {
-                      setMenuOpen(false)
-                      sortQueue(queue, item.mode)
-                    }}
-                    className="w-full text-left px-2.5 py-1 hover:bg-surface-hover transition-colors text-popover-foreground/90">
-                    {item.label}
-                  </button>
-                ))}
-              </div>
+              />
             )}
+
+            {isEditing ? (
+              <input
+                autoFocus
+                aria-label="Queue name"
+                className="bg-input border border-border text-foreground px-2 py-0.5 rounded text-[12.5px] font-medium w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                value={editTitle}
+                onChange={(e) => setEditTitle(e.target.value)}
+                onClick={(e) => e.stopPropagation()}
+                onBlur={() => saveRename(queue.group.id)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    saveRename(queue.group.id)
+                  } else if (e.key === "Escape") {
+                    cancelRename()
+                  }
+                }}
+              />
+            ) : (
+              <h2 className="font-semibold truncate text-[12.5px] leading-tight tracking-[0.005em]">
+                {queue.group.title || "Unnamed"}
+              </h2>
+            )}
+          </div>
+
+          {/* Right: Audio badge + Count + Hover Actions */}
+          <div className="flex items-center shrink-0 gap-1">
+            {showAudioIndicator && audioTabs.length > 0 && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  toggleQueueMute(queue)
+                }}
+                aria-label={allAudioMuted ? "Unmute queue" : "Mute queue"}
+                className="p-0.5 rounded hover:bg-black/15 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                title={allAudioMuted ? "Unmute queue" : "Mute queue"}>
+                {allAudioMuted ? (
+                  <VolumeX size={13} strokeWidth={2} aria-hidden="true" />
+                ) : (
+                  <Volume2 size={13} strokeWidth={2} aria-hidden="true" />
+                )}
+              </button>
+            )}
+
+            <span
+              className="text-[11px] font-semibold tabular-nums opacity-75 min-w-[1.1rem] text-right"
+              title={
+                loadedCount > 0
+                  ? `${queue.tabs.length} total (${loadedCount} active)`
+                  : `${queue.tabs.length} total (all asleep)`
+              }>
+              {queue.tabs.length}
+            </span>
+
+            <div
+              className={cn(
+                "flex items-center overflow-hidden transition-all duration-150 motion-reduce:transition-none",
+                menuOpen
+                  ? "w-12 opacity-100"
+                  : "w-0 opacity-0 pointer-events-none group-hover/header:w-12 group-hover/header:opacity-100 group-hover/header:pointer-events-auto group-focus-within/header:w-12 group-focus-within/header:opacity-100 group-focus-within/header:pointer-events-auto"
+              )}>
+              <button
+                ref={menuBtnRef}
+                type="button"
+                onClick={openOverflowMenu}
+                aria-label={`More actions for ${queue.group.title || "Unnamed"}`}
+                aria-expanded={menuOpen}
+                className={cn(
+                  "p-1 rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  showQueueColorTint
+                    ? "hover:bg-black/15"
+                    : "hover:bg-background/50"
+                )}
+                title="Queue actions">
+                <MoreHorizontal size={14} strokeWidth={2} aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  deleteQueue(queue)
+                }}
+                aria-label={`Delete queue ${queue.group.title || "Unnamed"}`}
+                className={cn(
+                  "p-1 rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  showQueueColorTint
+                    ? "hover:bg-black/15"
+                    : "hover:bg-background/50 hover:text-destructive"
+                )}
+                title="Delete queue">
+                <Trash2 size={13} strokeWidth={1.85} aria-hidden="true" />
+              </button>
+            </div>
           </div>
         </div>
       </div>
 
-      {/* Queue Tabs */}
+      {/* Expanded tab list with continuous vertical connector line matching Chrome Vertical Tabs */}
       {!isCollapsed && (
-        <div
-          role="list"
-          className={cn(
-            "p-1 space-y-0.5 rounded-b-lg",
-            tabViewMode === "detailed" && "space-y-1 p-1.5"
-          )}>
-          {queue.tabs.map((tab) => (
-            <TabItem
-              key={tab.id}
-              tab={tab}
-              groupColorHex={groupColor}
-              tabViewMode={tabViewMode}
-              showAudioIndicator={showAudioIndicator}
-              showActiveQueueColorIndicator={showActiveQueueColorIndicator}
-              closeButtonBehavior={closeButtonBehavior}
-              realMemoryMb={tabMemoryMap[tab.id!]}
-              onHoverTab={() => fetchTabMemory(tab.id!)}
-              activeTabId={activeTabId}
-              dragOverTabId={dragOverTabId}
-              dragPosition={dragPosition}
-              handleDragStart={handleDragStart}
-              handleDragOver={handleDragOver}
-              handleDragLeave={handleDragLeave}
-              handleDragEnd={handleDragEnd}
-              handleDrop={handleDrop}
-              handleGoToTab={handleGoToTab}
-              handleKeyboardMove={handleKeyboardMove}
-              closeTab={closeTab}
-              unloadTab={unloadTab}
-              toggleMuteTab={toggleMuteTab}
-              onContextMenu={onContextMenu}
-            />
-          ))}
+        <div className="relative pl-3 pt-0.5 pb-1 min-w-0">
+          <span
+            aria-hidden="true"
+            style={{ backgroundColor: palette.line }}
+            className="absolute left-1 top-0.5 bottom-1.5 w-[2.5px] rounded-full opacity-90"
+          />
+
+          <div
+            role="list"
+            className={cn(
+              "space-y-0.5 min-w-0",
+              tabViewMode === "detailed" && "space-y-1"
+            )}>
+            {queue.tabs.map((tab) => (
+              <TabItem
+                key={tab.id}
+                tab={tab}
+                groupColorHex={palette.line}
+                tabViewMode={tabViewMode}
+                showAudioIndicator={showAudioIndicator}
+                showActiveQueueColorIndicator={showActiveQueueColorIndicator}
+                closeButtonBehavior={closeButtonBehavior}
+                realMemoryMb={tabMemoryMap[tab.id!]}
+                onHoverTab={() => fetchTabMemory(tab.id!)}
+                activeTabId={activeTabId}
+                dragOverTabId={dragOverTabId}
+                dragPosition={dragPosition}
+                handleDragStart={handleDragStart}
+                handleDragOver={handleDragOver}
+                handleDragLeave={handleDragLeave}
+                handleDragEnd={handleDragEnd}
+                handleDrop={handleDrop}
+                handleGoToTab={handleGoToTab}
+                handleKeyboardMove={handleKeyboardMove}
+                closeTab={closeTab}
+                unloadTab={unloadTab}
+                toggleMuteTab={toggleMuteTab}
+                onContextMenu={onContextMenu}
+              />
+            ))}
+          </div>
         </div>
       )}
+
+      {/* Portal overflow menu — always renders cleanly above all queues and headers */}
+      {menuOpen &&
+        menuPos &&
+        createPortal(
+          <div
+            ref={menuRef}
+            role="menu"
+            style={{ left: `${menuPos.x}px`, top: `${menuPos.y}px` }}
+            onClick={(e) => e.stopPropagation()}
+            className="fixed z-[100] w-44 bg-popover text-popover-foreground border border-border rounded-lg shadow-2xl py-1 text-xs select-none">
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setMenuPos(null)
+                focusQueue(queue)
+              }}
+              className="w-full text-left px-2.5 py-1.5 hover:bg-surface-active flex items-center gap-2 transition-colors focus-visible:outline-none focus-visible:bg-surface-active">
+              <Play
+                size={13}
+                strokeWidth={1.75}
+                className="text-muted-foreground"
+                aria-hidden="true"
+              />
+              <span>Open first video</span>
+            </button>
+
+            {loadedCount > 0 && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenuPos(null)
+                  sleepQueue(queue)
+                }}
+                className="w-full text-left px-2.5 py-1.5 hover:bg-surface-active flex items-center gap-2 transition-colors focus-visible:outline-none focus-visible:bg-surface-active">
+                <Moon
+                  size={13}
+                  strokeWidth={1.75}
+                  className="text-muted-foreground"
+                  aria-hidden="true"
+                />
+                <span>Sleep entire queue</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setMenuPos(null)
+                archiveQueue(queue)
+              }}
+              className="w-full text-left px-2.5 py-1.5 hover:bg-surface-active flex items-center gap-2 transition-colors focus-visible:outline-none focus-visible:bg-surface-active">
+              <Bookmark
+                size={13}
+                strokeWidth={1.75}
+                className="text-muted-foreground"
+                aria-hidden="true"
+              />
+              <span>Save to archive</span>
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={(e) => {
+                setMenuPos(null)
+                startRename(queue.group, e)
+              }}
+              className="w-full text-left px-2.5 py-1.5 hover:bg-surface-active flex items-center gap-2 transition-colors focus-visible:outline-none focus-visible:bg-surface-active">
+              <Pencil
+                size={13}
+                strokeWidth={1.75}
+                className="text-muted-foreground"
+                aria-hidden="true"
+              />
+              <span>Rename queue</span>
+            </button>
+
+            <div className="my-1 border-t border-border" />
+            <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+              <ArrowUpDown size={10} strokeWidth={1.75} aria-hidden="true" />
+              <span>Sort</span>
+            </div>
+
+            {(
+              [
+                { mode: "title", label: "Title (A–Z)" },
+                { mode: "active_first", label: "Active first" },
+                { mode: "asleep_first", label: "Asleep first" },
+                { mode: "reverse", label: "Reverse order" }
+              ] as const
+            ).map((item) => (
+              <button
+                key={item.mode}
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenuPos(null)
+                  sortQueue(queue, item.mode)
+                }}
+                className="w-full text-left px-2.5 py-1.5 hover:bg-surface-active transition-colors text-popover-foreground focus-visible:outline-none focus-visible:bg-surface-active">
+                {item.label}
+              </button>
+            ))}
+          </div>,
+          document.body
+        )}
     </section>
   )
 }

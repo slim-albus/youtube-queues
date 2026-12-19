@@ -3,137 +3,140 @@
 @tailwind utilities;
 
 @layer base {
-  /* Light theme matching Chrome Light side panel */
+  /* Light theme matching Chrome Light Vertical Tabs */
   :root,
   .light {
-    --background: 210 17% 95%;
-    --foreground: 213 7% 13%;
+    --background: 218 25% 95%;
+    --foreground: 220 14% 14%;
 
     --card: 0 0% 100%;
-    --card-foreground: 213 7% 13%;
-    --card-header: 216 16% 97%;
+    --card-foreground: 220 14% 14%;
+    --card-header: 218 20% 91%;
 
-    --surface-hover: 214 14% 91%;
+    --surface-hover: 218 20% 89%;
+    --surface-active: 218 20% 85%;
 
     --popover: 0 0% 100%;
-    --popover-foreground: 213 7% 13%;
+    --popover-foreground: 220 14% 14%;
 
-    --brand: 0 84% 50%;
+    --brand: 0 80% 50%;
     --brand-foreground: 0 0% 100%;
 
-    --primary: 213 7% 13%;
+    --primary: 220 14% 14%;
     --primary-foreground: 0 0% 100%;
 
-    --secondary: 214 14% 91%;
-    --secondary-foreground: 213 7% 13%;
+    --secondary: 218 18% 89%;
+    --secondary-foreground: 220 14% 14%;
 
-    --muted: 214 14% 91%;
-    --muted-foreground: 213 5% 39%;
+    --muted: 218 18% 90%;
+    --muted-foreground: 218 9% 40%;
 
-    --accent: 214 14% 91%;
-    --accent-foreground: 213 7% 13%;
+    --accent: 218 20% 89%;
+    --accent-foreground: 220 14% 14%;
 
     --destructive: 0 72% 51%;
     --destructive-foreground: 0 0% 100%;
 
-    --border: 216 11% 84%;
+    --border: 218 16% 84%;
     --input: 0 0% 100%;
-    --ring: 0 84% 50%;
+    --ring: 217 89% 56%;
 
-    --scrollbar-track: 210 17% 95%;
-    --scrollbar-thumb: 215 10% 72%;
-    --scrollbar-thumb-hover: 215 9% 56%;
+    --scrollbar-track: 218 25% 95%;
+    --scrollbar-thumb: 218 12% 72%;
+    --scrollbar-thumb-hover: 218 10% 56%;
 
-    --radius: 0.625rem;
+    --radius: 0.5rem;
     color-scheme: light;
   }
 
-  /* Dark theme matching Chrome side panel frame (#34373f / #383b43) */
+  /* Dark theme matching Chrome Vertical Tabs (#1c2027 canvas, #383b43 active tab) */
   @media (prefers-color-scheme: dark) {
     :root:not(.light) {
-      --background: 224 9% 23%;
-      --foreground: 0 0% 96%;
+      --background: 218 17% 13%;
+      --foreground: 220 14% 93%;
 
-      --card: 224 10% 18%;
-      --card-foreground: 0 0% 96%;
-      --card-header: 224 9% 25%;
+      --card: 220 14% 16%;
+      --card-foreground: 220 14% 93%;
+      --card-header: 224 9% 24%;
 
-      --surface-hover: 224 9% 30%;
+      --surface-hover: 220 13% 19%;
+      --surface-active: 224 9% 24%;
 
-      --popover: 224 10% 17%;
-      --popover-foreground: 0 0% 96%;
+      --popover: 220 14% 16%;
+      --popover-foreground: 220 14% 93%;
 
-      --brand: 0 84% 56%;
+      --brand: 0 84% 58%;
       --brand-foreground: 0 0% 100%;
 
-      --primary: 0 0% 96%;
-      --primary-foreground: 224 10% 15%;
+      --primary: 220 14% 93%;
+      --primary-foreground: 218 17% 13%;
 
-      --secondary: 224 9% 28%;
-      --secondary-foreground: 0 0% 96%;
+      --secondary: 222 12% 21%;
+      --secondary-foreground: 220 14% 93%;
 
-      --muted: 224 9% 28%;
-      --muted-foreground: 220 11% 75%;
+      --muted: 222 12% 21%;
+      --muted-foreground: 216 7% 66%;
 
-      --accent: 224 9% 30%;
-      --accent-foreground: 0 0% 96%;
+      --accent: 224 9% 24%;
+      --accent-foreground: 220 14% 93%;
 
-      --destructive: 0 72% 56%;
+      --destructive: 0 72% 62%;
       --destructive-foreground: 0 0% 100%;
 
-      --border: 224 9% 32%;
-      --input: 224 10% 18%;
-      --ring: 0 84% 62%;
+      --border: 223 13% 21%;
+      --input: 220 15% 11%;
+      --ring: 224 100% 82%;
 
-      --scrollbar-track: 224 9% 23%;
-      --scrollbar-thumb: 224 8% 38%;
-      --scrollbar-thumb-hover: 224 8% 50%;
+      --scrollbar-track: 218 17% 13%;
+      --scrollbar-thumb: 222 10% 28%;
+      --scrollbar-thumb-hover: 222 10% 40%;
 
-      --radius: 0.625rem;
+      --radius: 0.5rem;
       color-scheme: dark;
     }
   }
 
   .dark {
-    --background: 224 9% 23%;
-    --foreground: 0 0% 96%;
+    --background: 218 17% 13%;
+    --foreground: 220 14% 93%;
 
-    --card: 224 10% 18%;
-    --card-foreground: 0 0% 96%;
-    --card-header: 224 9% 25%;
+    --card: 220 14% 16%;
+    --card-foreground: 220 14% 93%;
+    --card-header: 224 9% 24%;
 
-    --surface-hover: 224 9% 30%;
+    --surface-hover: 220 13% 19%;
+    --surface-active: 224 9% 24%;
 
-    --popover: 224 10% 17%;
-    --popover-foreground: 0 0% 96%;
+    --popover: 220 14% 16%;
+    --popover-foreground: 220 14% 93%;
 
-    --brand: 0 84% 56%;
+    --brand: 0 84% 58%;
     --brand-foreground: 0 0% 100%;
 
-    --primary: 0 0% 96%;
-    --primary-foreground: 224 10% 15%;
+    --primary: 220 14% 93%;
+    --primary-foreground: 218 17% 13%;
 
-    --secondary: 224 9% 28%;
-    --secondary-foreground: 0 0% 96%;
+    --secondary: 222 12% 21%;
+    --secondary-foreground: 220 14% 93%;
 
-    --muted: 224 9% 28%;
-    --muted-foreground: 220 11% 75%;
+    --muted: 222 12% 21%;
+    --muted-foreground: 216 7% 66%;
 
-    --accent: 224 9% 30%;
-    --accent-foreground: 0 0% 96%;
+    --accent: 224 9% 24%;
+    --accent-foreground: 220 14% 93%;
 
-    --destructive: 0 72% 56%;
+    --destructive: 0 72% 62%;
     --destructive-foreground: 0 0% 100%;
 
-    --border: 224 9% 32%;
-    --input: 224 10% 18%;
-    --ring: 0 84% 62%;
+    --border: 223 13% 21%;
+    --input: 220 15% 11%;
+    --ring: 224 100% 82%;
 
-    --scrollbar-track: 224 9% 23%;
-    --scrollbar-thumb: 224 8% 38%;
-    --scrollbar-thumb-hover: 224 8% 50%;
+    --scrollbar-track: 218 17% 13%;
+    --scrollbar-thumb: 222 10% 28%;
+    --scrollbar-thumb-hover: 222 10% 40%;
 
-    --radius: 0.625rem;
+    --radius: 0.5rem;
     color-scheme: dark;
   }
 }
@@ -147,17 +150,18 @@
     @apply bg-background text-foreground antialiased;
     margin: 0;
     padding: 0;
+    overflow-x: hidden;
   }
 }
 
-/* Subtle custom scrollbar blending seamlessly into Chrome frame */
+/* Minimal scrollbar matching Chrome Vertical Tabs */
 ::-webkit-scrollbar {
   width: 6px;
-  height: 6px;
+  height: 0px;
 }
 
 ::-webkit-scrollbar-track {
-  background: hsl(var(--scrollbar-track));
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {

@@ -113,6 +113,28 @@ function SidePanel() {
     }
   }, [])
 
+  // Track effective dark/light theme matching Chrome automatically
+  const [systemIsDark, setSystemIsDark] = useState<boolean>(() =>
+    typeof window !== "undefined"
+      ? window.matchMedia("(prefers-color-scheme: dark)").matches
+      : true
+  )
+
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-color-scheme: dark)")
+    const onChange = (e: MediaQueryListEvent) => setSystemIsDark(e.matches)
+    setSystemIsDark(mq.matches)
+    mq.addEventListener("change", onChange)
+    return () => mq.removeEventListener("change", onChange)
+  }, [])
+
+  const isDark =
+    settings.theme === "dark"
+      ? true
+      : settings.theme === "light"
+        ? false
+        : systemIsDark
+
   // Load Settings & Saved Queues
   useEffect(() => {
     getSettings().then((loaded) => {
@@ -654,7 +676,7 @@ function SidePanel() {
   const ramMb = loadedTabs * 240
 
   return (
-    <div className="h-screen flex flex-col bg-background text-foreground font-sans selection:bg-brand/30 overflow-hidden relative">
+    <div className="h-screen flex flex-col bg-background text-foreground font-sans selection:bg-brand/30 overflow-hidden overflow-x-hidden relative">
       <Header
         totalTabs={totalTabs}
         loadedTabs={loadedTabs}
@@ -670,7 +692,7 @@ function SidePanel() {
 
       <main
         ref={scrollContainerRef}
-        className="flex-1 overflow-y-auto px-2.5 py-2 space-y-2 relative">
+        className="flex-1 overflow-y-auto overflow-x-hidden px-2 py-2 space-y-1.5 relative min-w-0">
         {queues.length === 0 && (
           <div className="flex flex-col items-center justify-center text-center py-12 px-4 text-muted-foreground space-y-2">
             <p className="text-sm font-medium text-foreground/90">
@@ -709,6 +731,7 @@ function SidePanel() {
             <QueueItem
               key={queue.group.id}
               queue={queue}
+              isDark={isDark}
               editingGroupId={editingGroupId}
               editTitle={editTitle}
               activeTabId={activeTabId}

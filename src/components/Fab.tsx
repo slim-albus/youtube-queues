@@ -41,7 +41,7 @@ export function Fab({
     statsDisplayLocation === "fab" || statsDisplayLocation === "both"
 
   return (
-    <footer className="shrink-0 bg-background border-t border-border/80 px-2.5 py-2 z-30">
+    <footer className="shrink-0 bg-background border-t border-border px-2.5 py-2 z-30">
       {isCreatingQueue ? (
         <div className="flex items-center gap-1.5">
           <input
@@ -140,7 +140,7 @@ export function Fab({
               type="button"
               onClick={() => setIsCreatingQueue(true)}
               aria-label="Create new queue"
-              className="inline-flex items-center justify-center bg-brand hover:opacity-90 text-brand-foreground p-1.5 rounded-md shadow-sm transition-all active:scale-95 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background"
+              className="inline-flex items-center justify-center bg-surface-active hover:bg-brand hover:text-brand-foreground text-foreground p-1.5 rounded-lg transition-colors active:scale-95 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               title="Create new queue">
               <Plus size={15} strokeWidth={2.25} aria-hidden="true" />
             </button>

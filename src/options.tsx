@@ -138,8 +138,8 @@ function Options() {
   ]
 
   const ThemeOptions: { value: ThemeMode; label: string }[] = [
-    { value: "system", label: "Match browser theme (Recommended)" },
-    { value: "dark", label: "Dark (Chrome Slate)" },
+    { value: "system", label: "Auto-match Chrome dark/light mode" },
+    { value: "dark", label: "Dark (Chrome Vertical Tabs)" },
     { value: "light", label: "Light (Chrome Light)" }
   ]
 
@@ -471,8 +471,8 @@ function Options() {
               <div className="pt-3 border-t border-border/70 space-y-4">
                 <ToggleRow
                   id="queueColorTint"
-                  label="Queue Color Accent Tinting"
-                  description="Subtly tint each queue header and border with its tab group color."
+                  label="Colored Queue Pill Headers"
+                  description="Use solid Chrome Vertical Tabs pill colors for queue headers."
                   checked={settings.showQueueColorTint}
                   onChange={(checked) =>
                     setSettings({ ...settings, showQueueColorTint: checked })
