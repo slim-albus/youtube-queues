@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
+import { VIDEO_TITLE_CACHE_KEY } from "../lib/playlist"
 import { Queue, Tab } from "../lib/types"
 import { debounce, extractVideoId, getYoutubePageType } from "../lib/utils"
 
@@ -56,6 +57,7 @@ export function useQueuesData() {
 
   const [tabMemoryMap, setTabMemoryMap] = useState<Record<number, number>>({})
   const [pageImageMap, setPageImageMap] = useState<Record<number, string>>({})
+  const [videoTitleMap, setVideoTitleMap] = useState<Record<string, string>>({})
   const [playbackStateMap, setPlaybackStateMap] = useState<
     Record<number, boolean>
   >({})
@@ -63,14 +65,35 @@ export function useQueuesData() {
   const avatarCacheRef = useRef<Record<string, string>>({})
   const inFlightKeysRef = useRef<Set<string>>(new Set())
 
-  // Load persistent avatar cache once
+  // Load persistent avatar & video title caches and keep titles synced
   useEffect(() => {
-    chrome.storage.local.get({ [AVATAR_CACHE_KEY]: {} }, (res) => {
-      const cached = res[AVATAR_CACHE_KEY]
-      if (cached && typeof cached === "object") {
-        avatarCacheRef.current = cached as Record<string, string>
+    chrome.storage.local.get(
+      { [AVATAR_CACHE_KEY]: {}, [VIDEO_TITLE_CACHE_KEY]: {} },
+      (res) => {
+        const cachedAvatars = res[AVATAR_CACHE_KEY]
+        if (cachedAvatars && typeof cachedAvatars === "object") {
+          avatarCacheRef.current = cachedAvatars as Record<string, string>
+        }
+        const cachedTitles = res[VIDEO_TITLE_CACHE_KEY]
+        if (cachedTitles && typeof cachedTitles === "object") {
+          setVideoTitleMap(cachedTitles as Record<string, string>)
+        }
       }
-    })
+    )
+
+    const onStorageChange = (
+      changes: Record<string, chrome.storage.StorageChange>,
+      areaName: string
+    ) => {
+      if (areaName !== "local") return
+      const titleChange = changes[VIDEO_TITLE_CACHE_KEY]
+      if (titleChange?.newValue && typeof titleChange.newValue === "object") {
+        setVideoTitleMap(titleChange.newValue as Record<string, string>)
+      }
+    }
+
+    chrome.storage.onChanged.addListener(onStorageChange)
+    return () => chrome.storage.onChanged.removeListener(onStorageChange)
   }, [])
 
   const persistPageImage = useCallback(
@@ -328,6 +351,7 @@ export function useQueuesData() {
     setCollapsedGroupIds,
     tabMemoryMap,
     pageImageMap,
+    videoTitleMap,
     playbackStateMap,
     fetchTabDetails,
     setTabPlaying,

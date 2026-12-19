@@ -2,7 +2,7 @@ import React, { useState } from "react"
 
 import { CloseButtonBehavior, TabViewMode } from "../lib/settings"
 import { Tab } from "../lib/types"
-import { cn } from "../lib/utils"
+import { cn, extractVideoId } from "../lib/utils"
 import { TabItem } from "./TabItem"
 
 interface UngroupedTabsSectionProps {
@@ -19,6 +19,7 @@ interface UngroupedTabsSectionProps {
   dragTabPosition: "before" | "after"
   tabMemoryMap: Record<number, number>
   pageImageMap: Record<number, string>
+  videoTitleMap: Record<string, string>
   playbackStateMap: Record<number, boolean>
   fetchTabMemory: (tabId: number) => void
   onDropToUngroup: () => void
@@ -48,6 +49,7 @@ export function UngroupedTabsSection({
   dragTabPosition,
   tabMemoryMap,
   pageImageMap,
+  videoTitleMap,
   playbackStateMap,
   fetchTabMemory,
   onDropToUngroup,
@@ -97,7 +99,9 @@ export function UngroupedTabsSection({
             "space-y-0.5 min-w-0",
             tabViewMode === "detailed" && "space-y-1"
           )}>
-          {tabs.map((tab) => (
+          {tabs.map((tab) => {
+            const videoId = extractVideoId(tab.url || tab.pendingUrl)
+            return (
             <TabItem
               key={tab.id}
               tab={tab}
@@ -107,6 +111,7 @@ export function UngroupedTabsSection({
               closeButtonBehavior={closeButtonBehavior}
               realMemoryMb={tabMemoryMap[tab.id!]}
               pageImageUrl={pageImageMap[tab.id!]}
+              cachedTitle={videoId ? videoTitleMap[videoId] : undefined}
               isPlayingOverride={playbackStateMap[tab.id!]}
               searchQuery={searchQuery}
               isBeingDragged={draggedTabId === tab.id}
@@ -128,7 +133,8 @@ export function UngroupedTabsSection({
               togglePlayPauseTab={togglePlayPauseTab}
               onContextMenu={onContextMenu}
             />
-          ))}
+            )
+          })}
         </div>
       ) : (
         <div className="px-2 py-3 text-center text-[11px] text-muted-foreground border border-dashed border-border rounded-lg">

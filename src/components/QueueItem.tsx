@@ -14,7 +14,7 @@ import {
 
 import { CloseButtonBehavior, TabViewMode } from "../lib/settings"
 import { Queue, Tab, TabGroup } from "../lib/types"
-import { cn, getGroupPalette } from "../lib/utils"
+import { cn, extractVideoId, getGroupPalette } from "../lib/utils"
 import { HighlightText } from "./HighlightText"
 import { TabItem } from "./TabItem"
 
@@ -54,6 +54,7 @@ interface QueueItemProps {
   closeButtonBehavior: CloseButtonBehavior
   tabMemoryMap: Record<number, number>
   pageImageMap: Record<number, string>
+  videoTitleMap: Record<string, string>
   playbackStateMap: Record<number, boolean>
   fetchTabMemory: (tabId: number) => void
   setEditTitle: (val: string) => void
@@ -109,6 +110,7 @@ export function QueueItem({
   closeButtonBehavior,
   tabMemoryMap,
   pageImageMap,
+  videoTitleMap,
   playbackStateMap,
   fetchTabMemory,
   setEditTitle,
@@ -367,7 +369,9 @@ export function QueueItem({
                 "space-y-0.5 min-w-0",
                 tabViewMode === "detailed" && "space-y-1"
               )}>
-              {queue.tabs.map((tab) => (
+              {queue.tabs.map((tab) => {
+                const videoId = extractVideoId(tab.url || tab.pendingUrl)
+                return (
                 <TabItem
                   key={tab.id}
                   tab={tab}
@@ -377,6 +381,7 @@ export function QueueItem({
                   closeButtonBehavior={closeButtonBehavior}
                   realMemoryMb={tabMemoryMap[tab.id!]}
                   pageImageUrl={pageImageMap[tab.id!]}
+                  cachedTitle={videoId ? videoTitleMap[videoId] : undefined}
                   isPlayingOverride={playbackStateMap[tab.id!]}
                   searchQuery={searchQuery}
                   isBeingDragged={draggedTabId === tab.id}
@@ -399,7 +404,8 @@ export function QueueItem({
                   togglePlayPauseTab={togglePlayPauseTab}
                   onContextMenu={onContextMenu}
                 />
-              ))}
+                )
+              })}
             </div>
           </div>
         </div>

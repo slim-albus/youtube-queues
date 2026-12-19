@@ -37,6 +37,7 @@ interface TabItemProps {
   activeTabId: number | null
   realMemoryMb?: number
   pageImageUrl?: string
+  cachedTitle?: string
   isPlayingOverride?: boolean
   searchQuery?: string
   isBeingDragged?: boolean
@@ -64,6 +65,7 @@ export function TabItem({
   activeTabId,
   realMemoryMb,
   pageImageUrl,
+  cachedTitle,
   isPlayingOverride,
   searchQuery = "",
   isBeingDragged = false,
@@ -91,7 +93,16 @@ export function TabItem({
   const isMuted = Boolean(tab.mutedInfo?.muted)
   const isVideoPlaying =
     isPlayingOverride !== undefined ? isPlayingOverride : Boolean(tab.audible)
-  const displayTitle = cleanVideoTitle(tab.title)
+  const rawTitle = (tab.title || "").trim()
+  const isPlaceholderTitle =
+    !rawTitle ||
+    rawTitle === "YouTube" ||
+    /^https?:\/\//i.test(rawTitle) ||
+    /^(www\.)?youtube\.com\b/i.test(rawTitle)
+  const displayTitle =
+    isPlaceholderTitle && cachedTitle
+      ? cleanVideoTitle(cachedTitle)
+      : cleanVideoTitle(tab.title)
   const videoId = extractVideoId(targetUrl)
   const pageType = getYoutubePageType(targetUrl)
   const showVideoThumb = pageType === "video" && videoId && !thumbFailed

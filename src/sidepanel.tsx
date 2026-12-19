@@ -31,7 +31,7 @@ import {
   updateSettings
 } from "./lib/settings"
 import { Queue, StatusFilter, Tab, TabGroup } from "./lib/types"
-import { cleanVideoTitle } from "./lib/utils"
+import { cleanVideoTitle, extractVideoId } from "./lib/utils"
 
 function SidePanel() {
   const [view, setView] = useState<"queues" | "settings">("queues")
@@ -86,6 +86,7 @@ function SidePanel() {
     setCollapsedGroupIds,
     tabMemoryMap,
     pageImageMap,
+    videoTitleMap,
     playbackStateMap,
     fetchTabDetails,
     setTabPlaying,
@@ -176,13 +177,24 @@ function SidePanel() {
       }
       const q = searchQuery.trim().toLowerCase()
       if (q) {
-        const title = cleanVideoTitle(tab.title).toLowerCase()
+        const videoId = extractVideoId(tab.url || tab.pendingUrl)
+        const rawTitle = (tab.title || "").trim()
+        const isPlaceholder =
+          !rawTitle ||
+          rawTitle === "YouTube" ||
+          /^https?:\/\//i.test(rawTitle) ||
+          /^(www\.)?youtube\.com\b/i.test(rawTitle)
+        const effectiveTitle =
+          isPlaceholder && videoId && videoTitleMap[videoId]
+            ? videoTitleMap[videoId]
+            : tab.title
+        const title = cleanVideoTitle(effectiveTitle).toLowerCase()
         const gTitle = (groupTitle || "").toLowerCase()
         return title.includes(q) || gTitle.includes(q)
       }
       return true
     },
-    [searchQuery, statusFilter]
+    [searchQuery, statusFilter, videoTitleMap]
   )
 
   const filteredQueues = useMemo(() => {
@@ -915,6 +927,7 @@ function SidePanel() {
                 searchQuery={searchQuery}
                 tabMemoryMap={tabMemoryMap}
                 pageImageMap={pageImageMap}
+                videoTitleMap={videoTitleMap}
                 playbackStateMap={playbackStateMap}
                 fetchTabMemory={fetchTabDetails}
                 closeButtonBehavior={settings.closeButtonBehavior}
@@ -972,6 +985,7 @@ function SidePanel() {
               dragTabPosition={dragTabPosition}
               tabMemoryMap={tabMemoryMap}
               pageImageMap={pageImageMap}
+              videoTitleMap={videoTitleMap}
               playbackStateMap={playbackStateMap}
               fetchTabMemory={fetchTabDetails}
               onDropToUngroup={handleDropToUngroup}

@@ -1,7 +1,8 @@
 import {
   extractPlaylistId,
   fetchPlaylistVideos,
-  PlaylistData
+  PlaylistData,
+  VIDEO_TITLE_CACHE_KEY
 } from "./lib/playlist"
 import { AppSettings, defaultSettings } from "./lib/settings"
 import { extractVideoId, isYoutubeUrl } from "./lib/utils"
@@ -491,6 +492,27 @@ if (chrome.tabGroups) {
   chrome.tabGroups.onRemoved?.addListener(() => refreshContextMenus())
 }
 
+async function cacheVideoTitles(
+  items: { videoId: string; title: string }[]
+): Promise<void> {
+  try {
+    const existing = await chrome.storage.local.get({
+      [VIDEO_TITLE_CACHE_KEY]: {}
+    })
+    const map = {
+      ...((existing[VIDEO_TITLE_CACHE_KEY] as Record<string, string>) || {})
+    }
+    for (const item of items) {
+      if (item.videoId && item.title && item.title !== "Untitled video") {
+        map[item.videoId] = item.title
+      }
+    }
+    await chrome.storage.local.set({ [VIDEO_TITLE_CACHE_KEY]: map })
+  } catch {
+    // Non-fatal
+  }
+}
+
 async function openPlaylistIntoQueue(options: {
   listId?: string | null
   sourceTabId?: number
@@ -520,39 +542,84 @@ async function openPlaylistIntoQueue(options: {
     return { success: false, count: 0, title: "" }
   }
 
-  const createdIds: number[] = []
-  for (const item of playlist.items) {
+  // Persist real video titles so tabs sleeping immediately still display cleanly in sidebar
+  await cacheVideoTitles(playlist.items)
+
+  const title = playlist.title || options.fallbackTitle || "YouTube Playlist"
+  let targetWindowId: number | undefined
+  if (options.sourceTabId) {
+    try {
+      const sourceTab = await chrome.tabs.get(options.sourceTabId)
+      targetWindowId = sourceTab.windowId
+    } catch {
+      // Source tab may have closed
+    }
+  }
+  if (targetWindowId === undefined) {
+    const [activeTab] = await chrome.tabs.query({
+      active: true,
+      currentWindow: true
+    })
+    targetWindowId = activeTab?.windowId
+  }
+
+  let groupId: number | null = null
+  let createdCount = 0
+
+  // Create group on the very first tab and add each subsequent tab directly into it
+  for (let i = 0; i < playlist.items.length; i++) {
+    const item = playlist.items[i]
     inFlightVideoIds.add(item.videoId)
     try {
       const newTab = await chrome.tabs.create({
         url: item.url,
-        active: false
+        active: false,
+        windowId: targetWindowId
       })
-      if (newTab.id) {
-        managedCreations.add(newTab.id)
-        allowedDuplicateTabIds.set(newTab.id, item.videoId)
-        indexTabVideo(newTab.id, item.url)
-        if (settings.autoUnload) schedulePendingDiscard(newTab.id)
-        createdIds.push(newTab.id)
+      if (!newTab.id) continue
+
+      const tabId = newTab.id
+      managedCreations.add(tabId)
+      allowedDuplicateTabIds.set(tabId, item.videoId)
+      indexTabVideo(tabId, item.url)
+
+      if (groupId === null) {
+        groupId = await chrome.tabs.group({ tabIds: tabId })
+        await chrome.tabGroups.update(groupId, {
+          title,
+          color: "red",
+          collapsed: settings.keepBrowserGroupsCollapsed
+        })
+      } else {
+        await chrome.tabs.group({ tabIds: tabId, groupId })
+      }
+
+      createdCount++
+
+      if (settings.autoUnload) {
+        // Attempt immediate sleep to avoid RAM/network bombardment; keep fallback timer
+        schedulePendingDiscard(tabId)
+        chrome.tabs
+          .discard(tabId)
+          .then(() => {
+            clearPendingDiscard(tabId)
+            removeTabFromLru(tabId)
+          })
+          .catch(() => {})
+      }
+
+      // Gentle pacing so Chrome stays responsive on large playlists
+      if (i < playlist.items.length - 1) {
+        await new Promise((resolve) => setTimeout(resolve, 60))
       }
     } catch {
-      // Skip tab creation errors
+      // Skip individual failed tab without aborting the group
     } finally {
       inFlightVideoIds.delete(item.videoId)
     }
   }
 
-  const title = playlist.title || options.fallbackTitle || "YouTube Playlist"
-  if (createdIds.length > 0) {
-    const groupId = await chrome.tabs.group({ tabIds: createdIds })
-    await chrome.tabGroups.update(groupId, {
-      title,
-      color: "red",
-      collapsed: settings.keepBrowserGroupsCollapsed
-    })
-  }
-
-  return { success: createdIds.length > 0, count: createdIds.length, title }
+  return { success: createdCount > 0, count: createdCount, title }
 }
 
 chrome.contextMenus.onClicked.addListener(async (info) => {

@@ -12,6 +12,7 @@ export interface PlaylistData {
 }
 
 const MAX_PLAYLIST_TABS = 100
+export const VIDEO_TITLE_CACHE_KEY = "ytVideoTitleCache"
 
 export function extractPlaylistId(url?: string): string | null {
   if (!url) return null
