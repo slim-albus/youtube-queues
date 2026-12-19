@@ -1,6 +1,5 @@
-import React, { Fragment } from "react"
+import React, { useState } from "react"
 
-import { TabDropTarget } from "../hooks/usePointerDrag"
 import { CloseButtonBehavior, TabViewMode } from "../lib/settings"
 import { Tab } from "../lib/types"
 import { cn } from "../lib/utils"
@@ -16,30 +15,23 @@ interface UngroupedTabsSectionProps {
   closeButtonBehavior: CloseButtonBehavior
   activeTabId: number | null
   draggedTabId: number | null
-  draggedTabHeight: number
-  tabTarget: TabDropTarget | null
+  dragOverTabId: number | null
+  dragTabPosition: "before" | "after"
   tabMemoryMap: Record<number, number>
   pageImageMap: Record<number, string>
   playbackStateMap: Record<number, boolean>
   fetchTabMemory: (tabId: number) => void
-  onPointerDownTabDrag: (e: React.PointerEvent, tab: Tab) => void
-  shouldSuppressClick: () => boolean
+  onDropToUngroup: () => void
+  onTabDragStart: (e: React.DragEvent, tab: Tab) => void
+  onTabDragOver: (e: React.DragEvent, tab: Tab) => void
+  onTabDragEnd: () => void
+  onTabDrop: (e: React.DragEvent, tab: Tab) => void
   handleGoToTab: (tab: Tab) => void
   closeTab: (tabId: number, e: React.MouseEvent) => void
   unloadTab: (tabId: number, e: React.MouseEvent) => void
   toggleMuteTab: (tabId: number, e: React.MouseEvent) => void
   togglePlayPauseTab: (tabId: number, e: React.MouseEvent) => void
   onContextMenu: (e: React.MouseEvent, tab: Tab) => void
-}
-
-function DropSpacer({ height }: { height: number }) {
-  return (
-    <div
-      aria-hidden="true"
-      style={{ height: `${height}px` }}
-      className="rounded-lg transition-[height] duration-150 ease-out motion-reduce:transition-none shrink-0"
-    />
-  )
 }
 
 export function UngroupedTabsSection({
@@ -52,14 +44,17 @@ export function UngroupedTabsSection({
   closeButtonBehavior,
   activeTabId,
   draggedTabId,
-  draggedTabHeight,
-  tabTarget,
+  dragOverTabId,
+  dragTabPosition,
   tabMemoryMap,
   pageImageMap,
   playbackStateMap,
   fetchTabMemory,
-  onPointerDownTabDrag,
-  shouldSuppressClick,
+  onDropToUngroup,
+  onTabDragStart,
+  onTabDragOver,
+  onTabDragEnd,
+  onTabDrop,
   handleGoToTab,
   closeTab,
   unloadTab,
@@ -67,67 +62,73 @@ export function UngroupedTabsSection({
   togglePlayPauseTab,
   onContextMenu
 }: UngroupedTabsSectionProps) {
-  const visibleTabs =
-    draggedTabId !== null ? tabs.filter((t) => t.id !== draggedTabId) : tabs
+  const [isOverZone, setIsOverZone] = useState(false)
 
-  if (visibleTabs.length === 0 && !isDraggingGroupedTab) return null
-
-  const isUngroupTargeted = tabTarget?.kind === "ungroup"
-  const spacerHeight = draggedTabHeight || (tabViewMode === "detailed" ? 44 : 32)
+  if (tabs.length === 0 && !isDraggingGroupedTab) return null
 
   return (
     <section
-      data-drag-ungroup-zone="true"
       aria-label="Standalone YouTube tabs"
+      onDragOver={(e) => {
+        if (isDraggingGroupedTab) {
+          e.preventDefault()
+          if (!isOverZone) setIsOverZone(true)
+        }
+      }}
+      onDragLeave={() => {
+        if (isOverZone) setIsOverZone(false)
+      }}
+      onDrop={(e) => {
+        setIsOverZone(false)
+        if (isDraggingGroupedTab) {
+          e.preventDefault()
+          onDropToUngroup()
+        }
+      }}
       className={cn(
         "min-w-0 rounded-lg transition-colors motion-reduce:transition-none",
         hasQueues ? "pt-2 mt-1 border-t border-border/60" : "pt-1.5",
-        isUngroupTargeted && "bg-surface-hover/50 ring-1 ring-ring"
+        isOverZone && "bg-surface-hover/50 ring-1 ring-ring"
       )}>
-      {visibleTabs.length > 0 ? (
+      {tabs.length > 0 ? (
         <div
           role="list"
           className={cn(
             "space-y-0.5 min-w-0",
             tabViewMode === "detailed" && "space-y-1"
           )}>
-          {visibleTabs.map((tab) => {
-            const showBefore =
-              tabTarget?.kind === "tab" &&
-              tabTarget.tabId === tab.id &&
-              tabTarget.position === "before"
-            const showAfter =
-              tabTarget?.kind === "tab" &&
-              tabTarget.tabId === tab.id &&
-              tabTarget.position === "after"
-
-            return (
-              <Fragment key={tab.id}>
-                {showBefore && <DropSpacer height={spacerHeight} />}
-                <TabItem
-                  tab={tab}
-                  tabViewMode={tabViewMode}
-                  showAudioIndicator={showAudioIndicator}
-                  closeButtonBehavior={closeButtonBehavior}
-                  realMemoryMb={tabMemoryMap[tab.id!]}
-                  pageImageUrl={pageImageMap[tab.id!]}
-                  isPlayingOverride={playbackStateMap[tab.id!]}
-                  searchQuery={searchQuery}
-                  onHoverTab={() => fetchTabMemory(tab.id!)}
-                  activeTabId={activeTabId}
-                  onPointerDownDrag={onPointerDownTabDrag}
-                  shouldSuppressClick={shouldSuppressClick}
-                  handleGoToTab={handleGoToTab}
-                  closeTab={closeTab}
-                  unloadTab={unloadTab}
-                  toggleMuteTab={toggleMuteTab}
-                  togglePlayPauseTab={togglePlayPauseTab}
-                  onContextMenu={onContextMenu}
-                />
-                {showAfter && <DropSpacer height={spacerHeight} />}
-              </Fragment>
-            )
-          })}
+          {tabs.map((tab) => (
+            <TabItem
+              key={tab.id}
+              tab={tab}
+              groupColorHex="#9aa0a6"
+              tabViewMode={tabViewMode}
+              showAudioIndicator={showAudioIndicator}
+              closeButtonBehavior={closeButtonBehavior}
+              realMemoryMb={tabMemoryMap[tab.id!]}
+              pageImageUrl={pageImageMap[tab.id!]}
+              isPlayingOverride={playbackStateMap[tab.id!]}
+              searchQuery={searchQuery}
+              isBeingDragged={draggedTabId === tab.id}
+              dropIndicator={
+                dragOverTabId === tab.id && draggedTabId !== tab.id
+                  ? dragTabPosition
+                  : null
+              }
+              onHoverTab={() => fetchTabMemory(tab.id!)}
+              activeTabId={activeTabId}
+              onDragStart={onTabDragStart}
+              onDragOver={onTabDragOver}
+              onDragEnd={onTabDragEnd}
+              onDrop={onTabDrop}
+              handleGoToTab={handleGoToTab}
+              closeTab={closeTab}
+              unloadTab={unloadTab}
+              toggleMuteTab={toggleMuteTab}
+              togglePlayPauseTab={togglePlayPauseTab}
+              onContextMenu={onContextMenu}
+            />
+          ))}
         </div>
       ) : (
         <div className="px-2 py-3 text-center text-[11px] text-muted-foreground border border-dashed border-border rounded-lg">
