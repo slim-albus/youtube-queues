@@ -622,11 +622,12 @@ function SidePanel() {
   }
 
   const handleDragStart = (e: React.DragEvent, tab: Tab) => {
-    setDraggedTab(tab)
     setDraggedTabHeight(e.currentTarget.getBoundingClientRect().height)
     setDraggedQueueId(null)
     e.dataTransfer.effectAllowed = "move"
     e.dataTransfer.setData("application/x-ytq-tab", String(tab.id))
+    // Defer dimming so Chrome captures a crisp opaque drag preview image
+    requestAnimationFrame(() => setDraggedTab(tab))
   }
 
   const handleDragOver = (e: React.DragEvent, tab: Tab) => {
@@ -645,10 +646,13 @@ function SidePanel() {
     setDragOverTabId(null)
     resetAutoScroll()
 
-    if (!draggedTab || draggedTab.id === targetTab.id) return
+    if (!draggedTab || draggedTab.id === targetTab.id) {
+      setDraggedTab(null)
+      return
+    }
 
     const noneGroupId = chrome.tabGroups.TAB_GROUP_ID_NONE
-    const dropIndex = targetTab.index + (dragPosition === "after" ? 1 : 0)
+    let dropIndex = targetTab.index + (dragPosition === "after" ? 1 : 0)
 
     if (draggedTab.groupId !== targetTab.groupId) {
       if (targetTab.groupId === noneGroupId) {
@@ -665,6 +669,15 @@ function SidePanel() {
         }
       }
     }
+
+    // Account for Chrome removing the source tab before inserting in the same window
+    if (
+      draggedTab.windowId === targetTab.windowId &&
+      draggedTab.index < dropIndex
+    ) {
+      dropIndex = Math.max(0, dropIndex - 1)
+    }
+
     await chrome.tabs.move(draggedTab.id!, { index: dropIndex })
     setDraggedTab(null)
     loadData()

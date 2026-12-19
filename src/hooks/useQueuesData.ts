@@ -3,6 +3,45 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Queue, Tab } from "../lib/types"
 import { debounce, extractVideoId, getYoutubePageType } from "../lib/utils"
 
+const AVATAR_CACHE_KEY = "ytPageImageCache"
+
+function normalizePageKey(url?: string): string | null {
+  if (!url) return null
+  try {
+    const parsed = new URL(url)
+    if (parsed.pathname === "/playlist") {
+      const list = parsed.searchParams.get("list")
+      return list ? `playlist:${list}` : null
+    }
+    // Canonical channel key (strip /videos, /shorts, /streams, etc.)
+    const match = parsed.pathname.match(
+      /^\/(@[^/]+|channel\/[^/]+|c\/[^/]+|user\/[^/]+)/
+    )
+    return match ? `channel:${match[1].toLowerCase()}` : parsed.pathname
+  } catch {
+    return null
+  }
+}
+
+async function fetchYoutubePageImage(url: string): Promise<string | null> {
+  try {
+    const res = await fetch(url, { credentials: "omit" })
+    if (!res.ok) return null
+    const html = await res.text()
+    const ogMatch = html.match(
+      /<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i
+    )
+    if (ogMatch?.[1]?.startsWith("http")) return ogMatch[1]
+    const linkMatch = html.match(
+      /<link[^>]+rel=["']image_src["'][^>]+href=["']([^"']+)["']/i
+    )
+    if (linkMatch?.[1]?.startsWith("http")) return linkMatch[1]
+  } catch {
+    // Network error or blocked
+  }
+  return null
+}
+
 export function useQueuesData() {
   const [queues, setQueues] = useState<Queue[]>([])
   const [ungroupedTabs, setUngroupedTabs] = useState<Tab[]>([])
@@ -21,46 +60,117 @@ export function useQueuesData() {
     Record<number, boolean>
   >({})
 
-  const fetchTabDetails = useCallback(async (tabId: number) => {
-    try {
-      const res = await chrome.tabs.sendMessage(tabId, { action: "getMemory" })
-      if (res?.usedJSHeapSize) {
-        const mb = Math.round(res.usedJSHeapSize / (1024 * 1024))
-        setTabMemoryMap((prev) =>
-          prev[tabId] === mb ? prev : { ...prev, [tabId]: mb }
-        )
+  const avatarCacheRef = useRef<Record<string, string>>({})
+  const inFlightKeysRef = useRef<Set<string>>(new Set())
+
+  // Load persistent avatar cache once
+  useEffect(() => {
+    chrome.storage.local.get({ [AVATAR_CACHE_KEY]: {} }, (res) => {
+      const cached = res[AVATAR_CACHE_KEY]
+      if (cached && typeof cached === "object") {
+        avatarCacheRef.current = cached as Record<string, string>
       }
-    } catch {
-      // Tab might be sleeping or without content script
-    }
-    try {
-      const playRes = await chrome.tabs.sendMessage(tabId, {
-        action: "getPlaybackState"
-      })
-      if (playRes?.hasVideo) {
-        const playing = !playRes.paused
-        setPlaybackStateMap((prev) =>
-          prev[tabId] === playing ? prev : { ...prev, [tabId]: playing }
-        )
-      }
-    } catch {
-      // Ignore tabs without content script
-    }
-    try {
-      const imgRes = await chrome.tabs.sendMessage(tabId, {
-        action: "getPageImage"
-      })
-      if (imgRes?.imageUrl) {
-        setPageImageMap((prev) =>
-          prev[tabId] === imgRes.imageUrl
-            ? prev
-            : { ...prev, [tabId]: imgRes.imageUrl }
-        )
-      }
-    } catch {
-      // Ignore tabs without content script
-    }
+    })
   }, [])
+
+  const persistPageImage = useCallback(
+    (tabId: number, key: string | null, imageUrl: string) => {
+      if (key && avatarCacheRef.current[key] !== imageUrl) {
+        avatarCacheRef.current = { ...avatarCacheRef.current, [key]: imageUrl }
+        chrome.storage.local.set({ [AVATAR_CACHE_KEY]: avatarCacheRef.current })
+      }
+      setPageImageMap((prev) =>
+        prev[tabId] === imageUrl ? prev : { ...prev, [tabId]: imageUrl }
+      )
+    },
+    []
+  )
+
+  const resolvePageImage = useCallback(
+    async (tab: Tab) => {
+      if (!tab.id) return
+      const url = tab.url || tab.pendingUrl
+      if (!url) return
+      const type = getYoutubePageType(url)
+      if (type !== "channel" && type !== "playlist") return
+
+      const key = normalizePageKey(url)
+      if (key && avatarCacheRef.current[key]) {
+        const cached = avatarCacheRef.current[key]
+        setPageImageMap((prev) =>
+          prev[tab.id!] === cached ? prev : { ...prev, [tab.id!]: cached }
+        )
+        return
+      }
+
+      if (key && inFlightKeysRef.current.has(key)) return
+      if (key) inFlightKeysRef.current.add(key)
+
+      try {
+        // 1. Try active content script if tab is loaded
+        if (!tab.discarded) {
+          try {
+            const imgRes = await chrome.tabs.sendMessage(tab.id, {
+              action: "getPageImage"
+            })
+            if (imgRes?.imageUrl) {
+              persistPageImage(tab.id, key, imgRes.imageUrl)
+              return
+            }
+          } catch {
+            // Tab may not have content script injected yet
+          }
+        }
+
+        // 2. Fallback: fetch page metadata directly without waking sleeping tabs
+        const fetched = await fetchYoutubePageImage(url)
+        if (fetched) {
+          persistPageImage(tab.id, key, fetched)
+        }
+      } finally {
+        if (key) inFlightKeysRef.current.delete(key)
+      }
+    },
+    [persistPageImage]
+  )
+
+  const fetchTabDetails = useCallback(
+    async (tabId: number) => {
+      try {
+        const res = await chrome.tabs.sendMessage(tabId, {
+          action: "getMemory"
+        })
+        if (res?.usedJSHeapSize) {
+          const mb = Math.round(res.usedJSHeapSize / (1024 * 1024))
+          setTabMemoryMap((prev) =>
+            prev[tabId] === mb ? prev : { ...prev, [tabId]: mb }
+          )
+        }
+      } catch {
+        // Tab might be sleeping
+      }
+      try {
+        const playRes = await chrome.tabs.sendMessage(tabId, {
+          action: "getPlaybackState"
+        })
+        if (playRes?.hasVideo) {
+          const playing = !playRes.paused
+          setPlaybackStateMap((prev) =>
+            prev[tabId] === playing ? prev : { ...prev, [tabId]: playing }
+          )
+        }
+      } catch {
+        // Ignore tabs without content script
+      }
+      try {
+        const tab = await chrome.tabs.get(tabId)
+        await resolvePageImage(tab)
+      } catch {
+        // Ignore closed tabs
+      }
+    },
+    [resolvePageImage]
+  )
 
   const setTabPlaying = useCallback((tabId: number, playing: boolean) => {
     setPlaybackStateMap((prev) =>
@@ -143,47 +253,17 @@ export function useQueuesData() {
     setQueues(orderedQueues)
     setUngroupedTabs(standalone)
 
+    // Populate channel avatars & playlist covers (even for sleeping tabs!)
+    for (const tab of allYoutubeTabs) {
+      const type = getYoutubePageType(tab.url || tab.pendingUrl)
+      if (type === "channel" || type === "playlist") {
+        resolvePageImage(tab)
+      }
+    }
+
     const loadedVideoTabIds = allYoutubeTabs
       .filter((t) => t.id && !t.discarded && extractVideoId(t.url))
       .map((t) => t.id!)
-
-    const loadedProfileOrPlaylistTabIds = allYoutubeTabs
-      .filter((t) => {
-        if (!t.id || t.discarded) return false
-        const type = getYoutubePageType(t.url)
-        return type === "channel" || type === "playlist"
-      })
-      .map((t) => t.id!)
-
-    if (loadedProfileOrPlaylistTabIds.length > 0) {
-      Promise.all(
-        loadedProfileOrPlaylistTabIds.map(async (id) => {
-          try {
-            const res = await chrome.tabs.sendMessage(id, {
-              action: "getPageImage"
-            })
-            if (res?.imageUrl) return [id, res.imageUrl as string] as const
-          } catch {
-            // Ignore tabs without content script
-          }
-          return null
-        })
-      ).then((results) => {
-        setPageImageMap((prev) => {
-          let changed = false
-          const next = { ...prev }
-          for (const entry of results) {
-            if (!entry) continue
-            const [id, url] = entry
-            if (next[id] !== url) {
-              next[id] = url
-              changed = true
-            }
-          }
-          return changed ? next : prev
-        })
-      })
-    }
 
     if (loadedVideoTabIds.length > 0) {
       Promise.all(
@@ -216,7 +296,7 @@ export function useQueuesData() {
         })
       })
     }
-  }, [])
+  }, [resolvePageImage])
 
   const debouncedLoadData = useMemo(() => debounce(loadData, 120), [loadData])
 

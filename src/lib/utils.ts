@@ -171,13 +171,20 @@ export function computeDragShift(
   const insertSlot = targetIdx + (position === "after" ? 1 : 0)
 
   if (srcIdx === -1) {
+    // Dragging from another list: push items at/after slot down
     return itemIdx >= insertSlot ? stepPx : 0
   }
-  if (itemIdx === srcIdx) return 0
-  if (insertSlot > srcIdx) {
-    return itemIdx > srcIdx && itemIdx < insertSlot ? -stepPx : 0
+
+  // Same-list reorder: move the dragged item's placeholder to its target slot
+  const destIdx = insertSlot > srcIdx ? insertSlot - 1 : insertSlot
+  if (itemIdx === srcIdx) {
+    return (destIdx - srcIdx) * stepPx
   }
-  return itemIdx >= insertSlot && itemIdx < srcIdx ? stepPx : 0
+
+  if (destIdx > srcIdx) {
+    return itemIdx > srcIdx && itemIdx <= destIdx ? -stepPx : 0
+  }
+  return itemIdx >= destIdx && itemIdx < srcIdx ? stepPx : 0
 }
 
 export function debounce<T extends (...args: any[]) => void>(

@@ -167,6 +167,7 @@ export function TabItem({
                 src={pageImageUrl}
                 alt=""
                 loading="lazy"
+                referrerPolicy="no-referrer"
                 onError={() => setPageImgFailed(true)}
                 className={cn(
                   "w-full h-full object-cover transition-opacity motion-reduce:transition-none",
@@ -194,6 +195,7 @@ export function TabItem({
               src={pageImageUrl}
               alt=""
               loading="lazy"
+              referrerPolicy="no-referrer"
               onError={() => setPageImgFailed(true)}
               className={cn(
                 "w-full h-full object-cover transition-opacity motion-reduce:transition-none",
@@ -277,17 +279,19 @@ export function TabItem({
   }
 
   return (
+    /* Outer non-transformed hit slot prevents dragOver bounding-rect oscillation */
     <div
       role="listitem"
-      style={
-        shiftPx !== 0
-          ? { transform: `translateY(${shiftPx}px)` }
-          : undefined
-      }
-      className={cn(
-        "relative min-w-0 transition-transform duration-150 ease-out motion-reduce:transition-none",
-        isBeingDragged && "opacity-35 scale-[0.98]"
-      )}>
+      onDragOver={(e) => {
+        e.stopPropagation()
+        handleDragOver(e, tab)
+      }}
+      onDragLeave={handleDragLeave}
+      onDrop={(e) => {
+        e.stopPropagation()
+        handleDrop(e, tab)
+      }}
+      className="relative min-w-0">
       <div
         role="button"
         tabIndex={0}
@@ -298,16 +302,7 @@ export function TabItem({
           e.stopPropagation()
           handleDragStart(e, tab)
         }}
-        onDragOver={(e) => {
-          e.stopPropagation()
-          handleDragOver(e, tab)
-        }}
-        onDragLeave={handleDragLeave}
         onDragEnd={handleDragEnd}
-        onDrop={(e) => {
-          e.stopPropagation()
-          handleDrop(e, tab)
-        }}
         onClick={() => handleGoToTab(tab)}
         onKeyDown={handleKeyDown}
         onMouseEnter={onHoverTab}
@@ -315,11 +310,16 @@ export function TabItem({
           e.preventDefault()
           onContextMenu(e, tab)
         }}
+        style={
+          shiftPx !== 0 ? { transform: `translateY(${shiftPx}px)` } : undefined
+        }
         className={cn(
-          "group relative flex items-center justify-between gap-2 rounded-lg transition-colors motion-reduce:transition-none cursor-pointer select-none min-w-0 overflow-hidden px-2 py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-          isActive
-            ? "bg-surface-active text-foreground"
-            : "hover:bg-surface-hover"
+          "group relative flex items-center justify-between gap-2 rounded-lg transition-transform duration-150 ease-out motion-reduce:transition-none cursor-pointer select-none min-w-0 overflow-hidden px-2 py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          isBeingDragged
+            ? "opacity-25 border border-dashed border-border bg-surface-hover/30"
+            : isActive
+              ? "bg-surface-active text-foreground"
+              : "hover:bg-surface-hover"
         )}>
         {/* Left Content */}
         <div className="flex items-center gap-2.5 min-w-0 flex-1 overflow-hidden">
@@ -329,6 +329,7 @@ export function TabItem({
             <img
               src={pageImageUrl}
               alt=""
+              referrerPolicy="no-referrer"
               onError={() => setPageImgFailed(true)}
               className={cn(
                 "w-4 h-4 shrink-0 rounded-full object-cover transition-opacity motion-reduce:transition-none",

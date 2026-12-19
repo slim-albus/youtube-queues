@@ -211,18 +211,34 @@ export function QueueItem({
   const shiftStep = (draggedTabHeight || (tabViewMode === "detailed" ? 44 : 30)) + gapPx
 
   return (
+    /* Outer non-transformed section keeps dragOver bounding rect stable */
     <section
       data-queue-id={queue.group.id}
       aria-label={`${queue.group.title || "Unnamed"} queue`}
-      style={
-        queueShiftPx !== 0
-          ? { transform: `translateY(${queueShiftPx}px)` }
-          : undefined
-      }
-      className={cn(
-        "relative min-w-0 scroll-mt-2 transition-transform duration-150 ease-out motion-reduce:transition-none",
-        isQueueBeingDragged && "opacity-40 scale-[0.99]"
-      )}>
+      onDragOver={(e) => {
+        if (!isDraggingTab && draggedQueueId !== null) {
+          handleQueueDragOver(e, queue)
+        }
+      }}
+      onDragLeave={() => {
+        if (!isDraggingTab) handleQueueDragLeave()
+      }}
+      onDrop={(e) => {
+        if (!isDraggingTab && draggedQueueId !== null) {
+          handleQueueDrop(e, queue)
+        }
+      }}
+      className="relative min-w-0 scroll-mt-2">
+      <div
+        style={
+          queueShiftPx !== 0
+            ? { transform: `translateY(${queueShiftPx}px)` }
+            : undefined
+        }
+        className={cn(
+          "transition-transform duration-150 ease-out motion-reduce:transition-none",
+          isQueueBeingDragged && "opacity-30"
+        )}>
       {/* Opaque sticky pill wrapper — clean text & count only; right-click for actions */}
       <div
         className={cn(
@@ -241,13 +257,10 @@ export function QueueItem({
             if (isDraggingTab) {
               e.preventDefault()
               setTabOverHeader(true)
-            } else {
-              handleQueueDragOver(e, queue)
             }
           }}
           onDragLeave={() => {
             setTabOverHeader(false)
-            handleQueueDragLeave()
           }}
           onDragEnd={() => {
             setTabOverHeader(false)
@@ -257,9 +270,8 @@ export function QueueItem({
             setTabOverHeader(false)
             if (isDraggingTab) {
               e.preventDefault()
+              e.stopPropagation()
               handleTabDropOnHeader(queue)
-            } else {
-              handleQueueDrop(e, queue)
             }
           }}
           onClick={() => {
@@ -404,6 +416,7 @@ export function QueueItem({
             </div>
           </div>
         </div>
+      </div>
       </div>
 
       {/* Portal queue actions menu (right-click on pill) */}

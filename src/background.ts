@@ -549,6 +549,25 @@ chrome.contextMenus.onClicked.addListener(async (info) => {
 
 // Handle manual tab opening and control messages
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+  // Pause other playing YouTube videos when one starts playing (if enabled)
+  if (
+    request.action === "playbackStateChanged" &&
+    request.paused === false &&
+    sender.tab?.id
+  ) {
+    ;(async () => {
+      const settings = await getCachedSettings()
+      if (!settings.pauseOtherVideos) return
+      const allTabs = await chrome.tabs.query({ url: "*://*.youtube.com/*" })
+      for (const tab of allTabs) {
+        if (tab.id && tab.id !== sender.tab!.id && !tab.discarded) {
+          chrome.tabs.sendMessage(tab.id, { action: "pauseVideo" }).catch(() => {})
+        }
+      }
+    })()
+    return false
+  }
+
   // Open in background (Queue)
   if (request.action === "openBackground" && request.url && sender.tab) {
     ;(async () => {

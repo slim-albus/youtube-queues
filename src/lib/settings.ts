@@ -17,6 +17,7 @@ export interface AppSettings {
   queueMixVideos: boolean
   queueChannelUploadVideos: boolean
   queuePlaylistSidebarVideos: boolean
+  pauseOtherVideos: boolean
 
   // Memory Management
   maxActiveTabs: number
@@ -44,7 +45,8 @@ export const defaultSettings: AppSettings = {
   newYoutubeTabLocation: "outside_group",
   queueMixVideos: true,
   queueChannelUploadVideos: true,
-  queuePlaylistSidebarVideos: true,
+  queuePlaylistSidebarVideos: false,
+  pauseOtherVideos: false,
 
   maxActiveTabs: 5,
   autoUnload: true,

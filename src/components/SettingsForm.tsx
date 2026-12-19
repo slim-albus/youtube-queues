@@ -330,6 +330,12 @@ export function SettingsForm({
             onChange({ queuePlaylistSidebarVideos })
           }
         />
+        <ToggleRow
+          label="Pause other videos on play"
+          description="Automatically pauses other playing YouTube tabs when one starts."
+          checked={settings.pauseOtherVideos}
+          onToggle={(pauseOtherVideos) => onChange({ pauseOtherVideos })}
+        />
       </SettingsSection>
 
       <SettingsSection title="Memory">

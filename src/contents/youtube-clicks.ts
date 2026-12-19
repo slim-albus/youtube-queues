@@ -5,7 +5,8 @@ import { extractVideoId } from "../lib/utils"
 
 export const config: PlasmoCSConfig = {
   matches: ["*://*.youtube.com/*"],
-  all_frames: false
+  all_frames: false,
+  run_at: "document_start"
 }
 
 // In-memory cached settings for zero-latency synchronous click decisions
@@ -29,7 +30,36 @@ function getMainVideo(): HTMLVideoElement | null {
   )
 }
 
-// Respond to memory and playback control requests from the side panel
+function getPageAvatarOrImage(): string | null {
+  const selectors = [
+    "yt-avatar-shape img",
+    "ytd-c4-tabbed-header-renderer #avatar img",
+    "#channel-header-container img#img",
+    "yt-img-shadow#avatar img",
+    "yt-page-header-view-model img"
+  ]
+  for (const selector of selectors) {
+    const el = document.querySelector<HTMLImageElement>(selector)
+    const src = el?.currentSrc || el?.src
+    if (src && src.startsWith("http") && !src.includes("data:")) {
+      return src
+    }
+  }
+
+  const imageSrc = document
+    .querySelector<HTMLLinkElement>('link[rel="image_src"]')
+    ?.href?.trim()
+  if (imageSrc && imageSrc.startsWith("http")) return imageSrc
+
+  const ogImage = document
+    .querySelector<HTMLMetaElement>('meta[property="og:image"]')
+    ?.content?.trim()
+  if (ogImage && ogImage.startsWith("http")) return ogImage
+
+  return null
+}
+
+// Respond to memory, metadata, and playback control requests from the side panel
 chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
   if (request.action === "getMemory") {
     const perf = window.performance as any
@@ -45,16 +75,7 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
   }
 
   if (request.action === "getPageImage") {
-    const avatarEl = document.querySelector<HTMLImageElement>(
-      "yt-avatar-shape img, #channel-header-container img#img, yt-page-header-view-model img"
-    )
-    const ogImage = document
-      .querySelector<HTMLMetaElement>('meta[property="og:image"]')
-      ?.content?.trim()
-    const imageUrl =
-      (avatarEl?.src && avatarEl.src.startsWith("http") ? avatarEl.src : "") ||
-      (ogImage && ogImage.startsWith("http") ? ogImage : "")
-    sendResponse({ imageUrl: imageUrl || null })
+    sendResponse({ imageUrl: getPageAvatarOrImage() })
     return true
   }
 
@@ -64,6 +85,15 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
       hasVideo: Boolean(video),
       paused: video ? video.paused : true
     })
+    return true
+  }
+
+  if (request.action === "pauseVideo") {
+    const video = getMainVideo()
+    if (video && !video.paused) {
+      video.pause()
+    }
+    sendResponse({ success: true })
     return true
   }
 
@@ -90,10 +120,9 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
   }
 })
 
-// Notify side panel immediately whenever the active video plays, pauses, or ends
+// Notify side panel and background immediately when the active video plays, pauses, or ends
 function emitPlaybackState(target: EventTarget | null) {
   if (!(target instanceof HTMLVideoElement)) return
-  // Ignore tiny ad/preview muted micro-elements if main player video exists
   const mainVideo = document.querySelector("video.html5-main-video")
   if (mainVideo && target !== mainVideo) return
   try {
@@ -108,34 +137,50 @@ function emitPlaybackState(target: EventTarget | null) {
   }
 }
 
-document.addEventListener("play", (e) => emitPlaybackState(e.target), true)
-document.addEventListener("pause", (e) => emitPlaybackState(e.target), true)
-document.addEventListener("ended", (e) => emitPlaybackState(e.target), true)
+window.addEventListener("play", (e) => emitPlaybackState(e.target), true)
+window.addEventListener("pause", (e) => emitPlaybackState(e.target), true)
+window.addEventListener("ended", (e) => emitPlaybackState(e.target), true)
 
 interface ResolvedVideoLink {
   url: URL
   cleanUrl: URL
 }
 
-function resolveVideoLink(e: MouseEvent): ResolvedVideoLink | null {
+function findAnchorFromEvent(e: MouseEvent): {
+  anchor: HTMLAnchorElement | null
+  isPlaylistPanelItem: boolean
+} {
   const path = e.composedPath()
   let anchor: HTMLAnchorElement | null = null
   let isPlaylistPanelItem = false
 
   for (const el of path) {
     if (el instanceof HTMLElement) {
+      const tag = el.tagName.toLowerCase()
       if (
-        el.tagName.toLowerCase() === "ytd-playlist-panel-video-renderer" ||
+        tag === "ytd-playlist-panel-video-renderer" ||
         el.classList.contains("ytd-playlist-panel-video-renderer")
       ) {
         isPlaylistPanelItem = true
       }
-    }
-    if (el instanceof HTMLAnchorElement && el.href) {
-      anchor = el
+      // Keep the FIRST (innermost) anchor with a valid href
+      if (!anchor && tag === "a" && (el as HTMLAnchorElement).href) {
+        anchor = el as HTMLAnchorElement
+      }
     }
   }
 
+  // Fallback for overlays inside search results/cards
+  if (!anchor && e.target instanceof Element) {
+    const closest = e.target.closest<HTMLAnchorElement>("a[href]")
+    if (closest) anchor = closest
+  }
+
+  return { anchor, isPlaylistPanelItem }
+}
+
+function resolveVideoLink(e: MouseEvent): ResolvedVideoLink | null {
+  const { anchor, isPlaylistPanelItem } = findAnchorFromEvent(e)
   if (!anchor || !anchor.href) return null
 
   let url: URL
@@ -176,13 +221,6 @@ function resolveVideoLink(e: MouseEvent): ResolvedVideoLink | null {
     ) {
       return null
     }
-    if (
-      isRegularPlaylist &&
-      !isPlaylistPanelItem &&
-      !cachedSettings.queuePlaylistSidebarVideos
-    ) {
-      return null
-    }
   }
 
   const cleanUrl = new URL(`https://www.youtube.com/watch?v=${videoId}`)
@@ -214,8 +252,8 @@ function dispatchBehavior(
   }
 }
 
-// Primary left-click interception (capture phase)
-document.addEventListener(
+// Primary left-click interception on window capture phase (runs ahead of YouTube SPA router)
+window.addEventListener(
   "click",
   (e) => {
     if (e.button !== 0) return
@@ -237,8 +275,8 @@ document.addEventListener(
   true
 )
 
-// Middle-click (auxclick) interception (capture phase)
-document.addEventListener(
+// Middle-click (auxclick) interception on window capture phase
+window.addEventListener(
   "auxclick",
   (e) => {
     if (e.button !== 1) return
