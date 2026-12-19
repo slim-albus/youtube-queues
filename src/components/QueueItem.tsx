@@ -34,6 +34,10 @@ interface QueueItemProps {
   activeTabId: number | null
   dragOverTabId: number | null
   dragPosition: "before" | "after"
+  isDraggingTab: boolean
+  draggedQueueId: number | null
+  dragOverQueueId: number | null
+  queueDragPosition: "before" | "after"
   isCollapsed: boolean
   stickyHeaders: boolean
   showAudioIndicator: boolean
@@ -54,6 +58,12 @@ interface QueueItemProps {
   sortQueue: (queue: Queue, mode: QueueSortMode) => void
   archiveQueue: (queue: Queue) => void
   deleteQueue: (queue: Queue) => void
+  handleQueueDragStart: (e: React.DragEvent, queue: Queue) => void
+  handleQueueDragOver: (e: React.DragEvent, queue: Queue) => void
+  handleQueueDragLeave: () => void
+  handleQueueDragEnd: () => void
+  handleQueueDrop: (e: React.DragEvent, queue: Queue) => void
+  handleTabDropOnHeader: (queue: Queue) => void
   handleDragStart: (e: React.DragEvent, tab: Tab) => void
   handleDragOver: (e: React.DragEvent, tab: Tab) => void
   handleDragLeave: () => void
@@ -75,6 +85,10 @@ export function QueueItem({
   activeTabId,
   dragOverTabId,
   dragPosition,
+  isDraggingTab,
+  draggedQueueId,
+  dragOverQueueId,
+  queueDragPosition,
   isCollapsed,
   stickyHeaders,
   showAudioIndicator,
@@ -95,6 +109,12 @@ export function QueueItem({
   sortQueue,
   archiveQueue,
   deleteQueue,
+  handleQueueDragStart,
+  handleQueueDragOver,
+  handleQueueDragLeave,
+  handleQueueDragEnd,
+  handleQueueDrop,
+  handleTabDropOnHeader,
   handleDragStart,
   handleDragOver,
   handleDragLeave,
@@ -108,6 +128,7 @@ export function QueueItem({
   onContextMenu
 }: QueueItemProps) {
   const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null)
+  const [tabOverHeader, setTabOverHeader] = useState(false)
   const menuBtnRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
 
@@ -118,6 +139,9 @@ export function QueueItem({
     audioTabs.length > 0 && audioTabs.every((t) => t.mutedInfo?.muted)
   const isEditing = editingGroupId === queue.group.id
   const menuOpen = menuPos !== null
+  const isQueueBeingDragged = draggedQueueId === queue.group.id
+  const isQueueDropTarget =
+    dragOverQueueId === queue.group.id && draggedQueueId !== queue.group.id
 
   useEffect(() => {
     if (!menuOpen) return
@@ -135,15 +159,15 @@ export function QueueItem({
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key === "Escape") setMenuPos(null)
     }
-    const handleResizeOrScroll = () => setMenuPos(null)
+    const handleResize = () => setMenuPos(null)
 
     document.addEventListener("mousedown", handleOutside)
     document.addEventListener("keydown", handleEsc)
-    window.addEventListener("resize", handleResizeOrScroll)
+    window.addEventListener("resize", handleResize)
     return () => {
       document.removeEventListener("mousedown", handleOutside)
       document.removeEventListener("keydown", handleEsc)
-      window.removeEventListener("resize", handleResizeOrScroll)
+      window.removeEventListener("resize", handleResize)
     }
   }, [menuOpen])
 
@@ -157,7 +181,10 @@ export function QueueItem({
     if (!rect) return
     const menuWidth = 176
     const menuHeight = loadedCount > 0 ? 256 : 226
-    const x = Math.max(8, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8))
+    const x = Math.max(
+      8,
+      Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8)
+    )
     const fitsBelow = rect.bottom + 4 + menuHeight <= window.innerHeight - 8
     const y = fitsBelow
       ? rect.bottom + 4
@@ -175,8 +202,18 @@ export function QueueItem({
   return (
     <section
       aria-label={`${queue.group.title || "Unnamed"} queue`}
-      className="min-w-0">
-      {/* Chrome Vertical Tabs style solid pill header (no dropdown chevron) */}
+      className={cn(
+        "relative min-w-0 transition-opacity motion-reduce:transition-none",
+        isQueueBeingDragged && "opacity-45"
+      )}>
+      {isQueueDropTarget && queueDragPosition === "before" && (
+        <div
+          className="absolute -top-1 left-1 right-1 h-0.5 rounded-full z-30"
+          style={{ backgroundColor: palette.line }}
+        />
+      )}
+
+      {/* Chrome Vertical Tabs style solid pill header (draggable to reorder queues; no chevron) */}
       <div
         className={cn(
           stickyHeaders ? "sticky top-0 z-20 bg-background py-0.5" : "py-0.5"
@@ -184,8 +221,35 @@ export function QueueItem({
         <div
           role="button"
           tabIndex={0}
+          draggable={!isEditing}
           aria-expanded={!isCollapsed}
           style={pillStyle}
+          onDragStart={(e) => handleQueueDragStart(e, queue)}
+          onDragOver={(e) => {
+            if (isDraggingTab) {
+              e.preventDefault()
+              setTabOverHeader(true)
+            } else {
+              handleQueueDragOver(e, queue)
+            }
+          }}
+          onDragLeave={() => {
+            setTabOverHeader(false)
+            handleQueueDragLeave()
+          }}
+          onDragEnd={() => {
+            setTabOverHeader(false)
+            handleQueueDragEnd()
+          }}
+          onDrop={(e) => {
+            setTabOverHeader(false)
+            if (isDraggingTab) {
+              e.preventDefault()
+              handleTabDropOnHeader(queue)
+            } else {
+              handleQueueDrop(e, queue)
+            }
+          }}
           onClick={() => {
             if (!isEditing) toggleCollapse(queue)
           }}
@@ -200,9 +264,10 @@ export function QueueItem({
             "px-2.5 py-1.5 rounded-lg flex items-center justify-between gap-2 cursor-pointer transition-all motion-reduce:transition-none group/header select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring min-w-0",
             showQueueColorTint
               ? "hover:brightness-95 active:brightness-90"
-              : "bg-surface-active text-foreground hover:bg-surface-hover"
+              : "bg-surface-active text-foreground hover:bg-surface-hover",
+            tabOverHeader && "ring-2 ring-ring"
           )}>
-          {/* Left: Title (with optional colored dot only when solid pill is off) */}
+          {/* Left: Title */}
           <div className="flex items-center gap-2 flex-1 min-w-0">
             {!showQueueColorTint && (
               <span
@@ -359,7 +424,14 @@ export function QueueItem({
         </div>
       )}
 
-      {/* Portal overflow menu — always renders cleanly above all queues and headers */}
+      {isQueueDropTarget && queueDragPosition === "after" && (
+        <div
+          className="absolute -bottom-1 left-1 right-1 h-0.5 rounded-full z-30"
+          style={{ backgroundColor: palette.line }}
+        />
+      )}
+
+      {/* Portal overflow menu */}
       {menuOpen &&
         menuPos &&
         createPortal(
@@ -368,7 +440,7 @@ export function QueueItem({
             role="menu"
             style={{ left: `${menuPos.x}px`, top: `${menuPos.y}px` }}
             onClick={(e) => e.stopPropagation()}
-            className="fixed z-[100] w-44 bg-popover text-popover-foreground border border-border rounded-lg shadow-2xl py-1 text-xs select-none">
+            className="fixed z-[100] w-44 bg-popover text-popover-foreground border border-border rounded-xl shadow-2xl p-1 text-xs select-none">
             <button
               type="button"
               role="menuitem"
@@ -376,7 +448,7 @@ export function QueueItem({
                 setMenuPos(null)
                 focusQueue(queue)
               }}
-              className="w-full text-left px-2.5 py-1.5 hover:bg-surface-active flex items-center gap-2 transition-colors focus-visible:outline-none focus-visible:bg-surface-active">
+              className="w-full text-left px-2.5 py-1.5 rounded-md hover:bg-surface-active flex items-center gap-2 transition-colors focus-visible:outline-none focus-visible:bg-surface-active">
               <Play
                 size={13}
                 strokeWidth={1.75}
@@ -394,7 +466,7 @@ export function QueueItem({
                   setMenuPos(null)
                   sleepQueue(queue)
                 }}
-                className="w-full text-left px-2.5 py-1.5 hover:bg-surface-active flex items-center gap-2 transition-colors focus-visible:outline-none focus-visible:bg-surface-active">
+                className="w-full text-left px-2.5 py-1.5 rounded-md hover:bg-surface-active flex items-center gap-2 transition-colors focus-visible:outline-none focus-visible:bg-surface-active">
                 <Moon
                   size={13}
                   strokeWidth={1.75}
@@ -412,7 +484,7 @@ export function QueueItem({
                 setMenuPos(null)
                 archiveQueue(queue)
               }}
-              className="w-full text-left px-2.5 py-1.5 hover:bg-surface-active flex items-center gap-2 transition-colors focus-visible:outline-none focus-visible:bg-surface-active">
+              className="w-full text-left px-2.5 py-1.5 rounded-md hover:bg-surface-active flex items-center gap-2 transition-colors focus-visible:outline-none focus-visible:bg-surface-active">
               <Bookmark
                 size={13}
                 strokeWidth={1.75}
@@ -429,7 +501,7 @@ export function QueueItem({
                 setMenuPos(null)
                 startRename(queue.group, e)
               }}
-              className="w-full text-left px-2.5 py-1.5 hover:bg-surface-active flex items-center gap-2 transition-colors focus-visible:outline-none focus-visible:bg-surface-active">
+              className="w-full text-left px-2.5 py-1.5 rounded-md hover:bg-surface-active flex items-center gap-2 transition-colors focus-visible:outline-none focus-visible:bg-surface-active">
               <Pencil
                 size={13}
                 strokeWidth={1.75}
@@ -439,7 +511,7 @@ export function QueueItem({
               <span>Rename queue</span>
             </button>
 
-            <div className="my-1 border-t border-border" />
+            <div className="my-1 mx-1 border-t border-border" />
             <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
               <ArrowUpDown size={10} strokeWidth={1.75} aria-hidden="true" />
               <span>Sort</span>
@@ -461,7 +533,7 @@ export function QueueItem({
                   setMenuPos(null)
                   sortQueue(queue, item.mode)
                 }}
-                className="w-full text-left px-2.5 py-1.5 hover:bg-surface-active transition-colors text-popover-foreground focus-visible:outline-none focus-visible:bg-surface-active">
+                className="w-full text-left px-2.5 py-1.5 rounded-md hover:bg-surface-active transition-colors text-popover-foreground focus-visible:outline-none focus-visible:bg-surface-active">
                 {item.label}
               </button>
             ))}

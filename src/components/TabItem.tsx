@@ -11,6 +11,8 @@ import {
 
 type Tab = chrome.tabs.Tab
 
+const YT_FAVICON_FALLBACK = "https://www.youtube.com/favicon.ico"
+
 interface TabItemProps {
   tab: Tab
   groupColorHex: string
@@ -61,6 +63,7 @@ export function TabItem({
   onContextMenu
 }: TabItemProps) {
   const [thumbFailed, setThumbFailed] = useState(false)
+  const [faviconFailed, setFaviconFailed] = useState(false)
 
   const isDragTarget = dragOverTabId === tab.id
   const isActive = activeTabId === tab.id
@@ -70,6 +73,7 @@ export function TabItem({
   const displayTitle = cleanVideoTitle(tab.title)
   const videoId = extractVideoId(tab.url || tab.pendingUrl)
   const showThumb = tabViewMode === "detailed" && videoId && !thumbFailed
+  const isGrouped = tab.groupId !== chrome.tabGroups?.TAB_GROUP_ID_NONE
 
   const memoryText = isAsleep
     ? "Asleep (0 MB RAM)"
@@ -102,6 +106,9 @@ export function TabItem({
     }
   }
 
+  const showActiveRing =
+    !isAsleep && isGrouped && showActiveQueueColorIndicator
+
   return (
     <div className="relative min-w-0" role="listitem">
       {isDragTarget && dragPosition === "before" && (
@@ -117,11 +124,20 @@ export function TabItem({
         draggable
         aria-label={`${displayTitle}. ${memoryText}`}
         aria-current={isActive ? "true" : undefined}
-        onDragStart={(e) => handleDragStart(e, tab)}
-        onDragOver={(e) => handleDragOver(e, tab)}
+        onDragStart={(e) => {
+          e.stopPropagation()
+          handleDragStart(e, tab)
+        }}
+        onDragOver={(e) => {
+          e.stopPropagation()
+          handleDragOver(e, tab)
+        }}
         onDragLeave={handleDragLeave}
         onDragEnd={handleDragEnd}
-        onDrop={(e) => handleDrop(e, tab)}
+        onDrop={(e) => {
+          e.stopPropagation()
+          handleDrop(e, tab)
+        }}
         onClick={() => handleGoToTab(tab)}
         onKeyDown={handleKeyDown}
         onMouseEnter={onHoverTab}
@@ -130,8 +146,7 @@ export function TabItem({
           onContextMenu(e, tab)
         }}
         className={cn(
-          "group relative flex items-center justify-between gap-2 rounded-lg transition-colors motion-reduce:transition-none cursor-pointer select-none min-w-0 overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-          tabViewMode === "detailed" ? "px-2 py-1.5" : "px-2 py-1.5",
+          "group relative flex items-center justify-between gap-2 rounded-lg transition-colors motion-reduce:transition-none cursor-pointer select-none min-w-0 overflow-hidden px-2 py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           isActive
             ? "bg-surface-active text-foreground"
             : "hover:bg-surface-hover"
@@ -139,7 +154,13 @@ export function TabItem({
         {/* Left Content */}
         <div className="flex items-center gap-2.5 min-w-0 flex-1 overflow-hidden">
           {tabViewMode === "detailed" ? (
-            <div className="relative w-14 h-8 rounded overflow-hidden shrink-0 bg-card border border-border flex items-center justify-center">
+            <div
+              className="relative w-14 h-8 rounded overflow-hidden shrink-0 bg-card border border-border flex items-center justify-center"
+              style={
+                showActiveRing && isActive
+                  ? { borderColor: groupColorHex }
+                  : undefined
+              }>
               {showThumb ? (
                 <img
                   src={getThumbnailUrl(videoId)}
@@ -148,7 +169,9 @@ export function TabItem({
                   onError={() => setThumbFailed(true)}
                   className={cn(
                     "w-full h-full object-cover transition-opacity motion-reduce:transition-none",
-                    isAsleep ? "grayscale opacity-65 group-hover:opacity-90" : "opacity-100"
+                    isAsleep
+                      ? "grayscale opacity-65 group-hover:opacity-90"
+                      : "opacity-100"
                   )}
                 />
               ) : (
@@ -168,28 +191,36 @@ export function TabItem({
               )}
             </div>
           ) : (
-            <div className="relative shrink-0 flex items-center justify-center w-4 h-4">
-              {!isAsleep && showActiveQueueColorIndicator ? (
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "w-2.5 h-2.5 rounded-full transition-transform motion-reduce:transition-none",
-                    isActive ? "scale-105" : "opacity-90"
-                  )}
-                  style={{ backgroundColor: groupColorHex }}
-                />
-              ) : (
-                <img
-                  src={tab.favIconUrl || "https://www.youtube.com/favicon.ico"}
-                  alt=""
-                  className={cn(
-                    "w-4 h-4 rounded-sm transition-opacity motion-reduce:transition-none",
-                    isAsleep
-                      ? "grayscale opacity-60 group-hover:opacity-90"
-                      : "opacity-100"
-                  )}
-                />
+            /* Always show the YouTube/site favicon; indicate active queue color via a crisp subtle ring */
+            <div
+              className={cn(
+                "relative shrink-0 flex items-center justify-center w-5 h-5 rounded-full transition-shadow motion-reduce:transition-none",
+                showActiveRing && "p-0.5"
               )}
+              style={
+                showActiveRing
+                  ? {
+                      boxShadow: isActive
+                        ? `0 0 0 1.5px ${groupColorHex}`
+                        : `0 0 0 1px ${groupColorHex}99`
+                    }
+                  : undefined
+              }>
+              <img
+                src={
+                  faviconFailed
+                    ? YT_FAVICON_FALLBACK
+                    : tab.favIconUrl || YT_FAVICON_FALLBACK
+                }
+                alt=""
+                onError={() => setFaviconFailed(true)}
+                className={cn(
+                  "w-3.5 h-3.5 rounded-sm transition-opacity motion-reduce:transition-none",
+                  isAsleep
+                    ? "grayscale opacity-55 group-hover:opacity-90"
+                    : "opacity-100"
+                )}
+              />
             </div>
           )}
 
@@ -236,7 +267,9 @@ export function TabItem({
               aria-label={isMuted ? "Unmute tab" : "Mute tab"}
               aria-pressed={isMuted}
               className="p-1 rounded-md hover:bg-background/60 transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              title={isMuted ? "Muted — Click to unmute" : "Playing — Click to mute"}>
+              title={
+                isMuted ? "Muted — Click to unmute" : "Playing — Click to mute"
+              }>
               {isMuted ? (
                 <VolumeX
                   size={13}
