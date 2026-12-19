@@ -62,8 +62,10 @@ function getPageAvatarOrImage(): string | null {
 // Respond to memory, metadata, and playback control requests from the side panel
 chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
   if (request.action === "getMemory") {
-    const perf = window.performance as any
-    if (perf && perf.memory) {
+    const perf = window.performance as Performance & {
+      memory?: { usedJSHeapSize: number; totalJSHeapSize: number }
+    }
+    if (perf.memory) {
       sendResponse({
         usedJSHeapSize: perf.memory.usedJSHeapSize,
         totalJSHeapSize: perf.memory.totalJSHeapSize

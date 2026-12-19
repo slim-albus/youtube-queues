@@ -155,7 +155,7 @@ export function formatRam(mb: number): string {
   return `~${mb} MB`
 }
 
-export function debounce<T extends (...args: any[]) => void>(
+export function debounce<T extends (...args: never[]) => void>(
   fn: T,
   waitMs: number
 ): ((...args: Parameters<T>) => void) & { cancel: () => void } {

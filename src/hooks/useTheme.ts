@@ -2,10 +2,25 @@ import { useEffect, useState } from "react"
 
 import { ThemeMode } from "../lib/settings"
 
-/**
- * Tracks effective light/dark palette and progressively applies live browser
- * theme frame colors where supported (Firefox).
- */
+interface FirefoxTheme {
+  colors?: {
+    frame?: string
+    toolbar?: string
+  }
+}
+
+interface FirefoxThemeEvent {
+  addListener?: (cb: (info: { theme?: FirefoxTheme }) => void) => void
+  removeListener?: (cb: (info: { theme?: FirefoxTheme }) => void) => void
+}
+
+interface FirefoxBrowserGlobal {
+  theme?: {
+    getCurrent?: () => Promise<FirefoxTheme>
+    onUpdated?: FirefoxThemeEvent
+  }
+}
+
 export function useTheme(theme: ThemeMode): boolean {
   const [systemIsDark, setSystemIsDark] = useState<boolean>(() =>
     typeof window !== "undefined"
@@ -22,25 +37,27 @@ export function useTheme(theme: ThemeMode): boolean {
   }, [])
 
   useEffect(() => {
-    const browserGlobal = (globalThis as any).browser
-    if (!browserGlobal?.theme?.getCurrent) return
+    const browserTheme = (
+      globalThis as unknown as { browser?: FirefoxBrowserGlobal }
+    ).browser?.theme
+    if (!browserTheme?.getCurrent) return
 
-    const applyBrowserColors = (browserTheme: any) => {
+    const applyBrowserColors = (current?: FirefoxTheme) => {
       if (theme !== "system") {
         document.body.style.backgroundColor = ""
         return
       }
-      const frame =
-        browserTheme?.colors?.frame || browserTheme?.colors?.toolbar
-      document.body.style.backgroundColor = frame || ""
+      document.body.style.backgroundColor =
+        current?.colors?.frame || current?.colors?.toolbar || ""
     }
 
-    browserGlobal.theme.getCurrent().then(applyBrowserColors).catch(() => {})
-    const listener = (updateInfo: any) => applyBrowserColors(updateInfo?.theme)
-    browserGlobal.theme.onUpdated?.addListener?.(listener)
+    browserTheme.getCurrent().then(applyBrowserColors).catch(() => {})
+    const listener = (info: { theme?: FirefoxTheme }) =>
+      applyBrowserColors(info.theme)
+    browserTheme.onUpdated?.addListener?.(listener)
 
     return () => {
-      browserGlobal.theme.onUpdated?.removeListener?.(listener)
+      browserTheme.onUpdated?.removeListener?.(listener)
       document.body.style.backgroundColor = ""
     }
   }, [theme])

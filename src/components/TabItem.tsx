@@ -214,49 +214,17 @@ export function TabItem({
       )
     }
 
-    if (pageType === "search") {
-      return (
-        <div className="w-14 h-8 rounded shrink-0 bg-card border border-border flex items-center justify-center">
-          <Search
-            size={14}
-            strokeWidth={1.75}
-            aria-hidden="true"
-            className="text-muted-foreground"
-          />
-        </div>
-      )
+    const iconMap: Partial<Record<typeof pageType, typeof Search>> = {
+      search: Search,
+      subscriptions: Clapperboard,
+      history: History,
+      library: Library
     }
-
-    if (pageType === "subscriptions") {
+    const PageIcon = iconMap[pageType]
+    if (PageIcon) {
       return (
         <div className="w-14 h-8 rounded shrink-0 bg-card border border-border flex items-center justify-center">
-          <Clapperboard
-            size={14}
-            strokeWidth={1.75}
-            aria-hidden="true"
-            className="text-muted-foreground"
-          />
-        </div>
-      )
-    }
-
-    if (pageType === "history") {
-      return (
-        <div className="w-14 h-8 rounded shrink-0 bg-card border border-border flex items-center justify-center">
-          <History
-            size={14}
-            strokeWidth={1.75}
-            aria-hidden="true"
-            className="text-muted-foreground"
-          />
-        </div>
-      )
-    }
-
-    if (pageType === "library") {
-      return (
-        <div className="w-14 h-8 rounded shrink-0 bg-card border border-border flex items-center justify-center">
-          <Library
+          <PageIcon
             size={14}
             strokeWidth={1.75}
             aria-hidden="true"

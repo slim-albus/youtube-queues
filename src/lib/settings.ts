@@ -81,7 +81,7 @@ export async function updateSettings(
   })
 }
 
-export function applyThemeClass(theme: ThemeMode | string): void {
+export function applyThemeClass(theme: ThemeMode | "dark"): void {
   const root = document.documentElement
   root.classList.remove(
     "dark",

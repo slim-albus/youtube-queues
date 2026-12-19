@@ -180,7 +180,7 @@ export function useQueuesData() {
 
   useEffect(() => {
     const onMessage = (
-      request: any,
+      request: { action?: string; paused?: boolean },
       sender: chrome.runtime.MessageSender
     ) => {
       if (request?.action === "playbackStateChanged" && sender.tab?.id) {
@@ -221,20 +221,19 @@ export function useQueuesData() {
     const noneGroupId = chrome.tabGroups.TAB_GROUP_ID_NONE
 
     for (const tab of allYoutubeTabs) {
-      if (tab.groupId !== noneGroupId) {
-        if (!queueMap.has(tab.groupId)) {
-          const group = allGroups.find((g) => g.id === tab.groupId)
-          if (group) {
-            queueMap.set(tab.groupId, { group, tabs: [] })
-          } else {
-            standalone.push(tab)
-            continue
-          }
-        }
-        queueMap.get(tab.groupId)?.tabs.push(tab)
-      } else {
+      if (tab.groupId === noneGroupId) {
         standalone.push(tab)
+        continue
       }
+      if (!queueMap.has(tab.groupId)) {
+        const group = allGroups.find((g) => g.id === tab.groupId)
+        if (!group) {
+          standalone.push(tab)
+          continue
+        }
+        queueMap.set(tab.groupId, { group, tabs: [] })
+      }
+      queueMap.get(tab.groupId)?.tabs.push(tab)
     }
 
     const orderedQueues = Array.from(queueMap.values())
