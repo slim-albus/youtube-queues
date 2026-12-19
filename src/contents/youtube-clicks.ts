@@ -236,6 +236,11 @@ function resolveVideoLink(e: MouseEvent): ResolvedVideoLink | null {
     const t = url.searchParams.get("t")
     if (t) cleanUrl.searchParams.set("t", t)
   }
+  if (listId) {
+    cleanUrl.searchParams.set("list", listId)
+    const index = url.searchParams.get("index")
+    if (index) cleanUrl.searchParams.set("index", index)
+  }
 
   return { url, cleanUrl }
 }
