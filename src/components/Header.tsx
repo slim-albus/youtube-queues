@@ -1,3 +1,4 @@
+import { memo } from "react"
 import {
   ArrowLeft,
   Check,
@@ -45,7 +46,7 @@ const FILTER_OPTIONS: { value: StatusFilter; label: string }[] = [
   { value: "audio", label: "Audio" }
 ]
 
-export function Header({
+export const Header = memo(function Header({
   view,
   savedFlash,
   onBackFromSettings,
@@ -284,4 +285,4 @@ export function Header({
       )}
     </header>
   )
-}
+})

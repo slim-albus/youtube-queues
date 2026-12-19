@@ -1,3 +1,5 @@
+import { memo, useMemo } from "react"
+
 interface HighlightTextProps {
   text: string
   query: string
@@ -8,37 +10,34 @@ function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 }
 
-/**
- * Highlights case-insensitive word/substring matches in search results.
- */
-export function HighlightText({
+export const HighlightText = memo(function HighlightText({
   text,
   query,
   markClassName = "bg-brand/30 text-foreground rounded-[3px] px-0.5"
 }: HighlightTextProps) {
-  const trimmed = query.trim()
-  if (!trimmed) return <>{text}</>
+  const rendered = useMemo(() => {
+    const trimmed = query.trim()
+    if (!trimmed) return text
 
-  const terms = Array.from(
-    new Set(trimmed.split(/\s+/).filter(Boolean))
-  ).map(escapeRegex)
-  if (terms.length === 0) return <>{text}</>
+    const uniqueTerms = Array.from(
+      new Set(trimmed.toLowerCase().split(/\s+/).filter(Boolean))
+    )
+    if (uniqueTerms.length === 0) return text
 
-  const regex = new RegExp(`(${terms.join("|")})`, "gi")
-  const parts = text.split(regex)
-  const lowerSet = new Set(trimmed.toLowerCase().split(/\s+/).filter(Boolean))
+    const termSet = new Set(uniqueTerms)
+    const regex = new RegExp(`(${uniqueTerms.map(escapeRegex).join("|")})`, "gi")
+    const parts = text.split(regex)
 
-  return (
-    <>
-      {parts.map((part, idx) =>
-        lowerSet.has(part.toLowerCase()) ? (
-          <mark key={idx} className={markClassName}>
-            {part}
-          </mark>
-        ) : (
-          <span key={idx}>{part}</span>
-        )
-      )}
-    </>
-  )
-}
+    return parts.map((part, idx) =>
+      termSet.has(part.toLowerCase()) ? (
+        <mark key={idx} className={markClassName}>
+          {part}
+        </mark>
+      ) : (
+        part
+      )
+    )
+  }, [text, query, markClassName])
+
+  return <>{rendered}</>
+})

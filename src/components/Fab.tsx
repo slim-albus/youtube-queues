@@ -1,3 +1,4 @@
+import { memo } from "react"
 import { Check, ChevronDown, ChevronUp, Plus, X } from "lucide-react"
 
 import { formatRam } from "../lib/utils"
@@ -22,7 +23,7 @@ interface FabProps {
  * Sticky (non-floating) bottom bar:
  * active/total ~ram | New YouTube Tab | + New Queue
  */
-export function Fab({
+export const Fab = memo(function Fab({
   isCreatingQueue,
   setIsCreatingQueue,
   newQueueName,
@@ -147,4 +148,4 @@ export function Fab({
       )}
     </footer>
   )
-}
+})

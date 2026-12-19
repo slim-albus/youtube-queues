@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react"
+import React, { memo, useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import {
   ArrowUpDown,
@@ -88,7 +88,7 @@ interface QueueItemProps {
   onContextMenu: (e: React.MouseEvent, tab: Tab) => void
 }
 
-export function QueueItem({
+export const QueueItem = memo(function QueueItem({
   queue,
   isDark,
   editingGroupId,
@@ -145,7 +145,19 @@ export function QueueItem({
 }: QueueItemProps) {
   const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null)
   const [tabOverHeader, setTabOverHeader] = useState(false)
+  const [renderContent, setRenderContent] = useState(!isCollapsed)
   const menuRef = useRef<HTMLDivElement>(null)
+
+  // Unmount collapsed queue tabs after the 200ms collapse transition completes
+  // so collapsed queues keep 0 TabItem DOM nodes and 0 decoded thumbnail images.
+  useEffect(() => {
+    if (!isCollapsed) {
+      setRenderContent(true)
+      return
+    }
+    const timer = setTimeout(() => setRenderContent(false), 210)
+    return () => clearTimeout(timer)
+  }, [isCollapsed])
 
   const palette = getGroupPalette(queue.group.color, isDark)
   const loadedCount = queue.tabs.filter((t) => !t.discarded).length
@@ -219,7 +231,7 @@ export function QueueItem({
         }
       }}
       className={cn(
-        "relative min-w-0 scroll-mt-2",
+        "ytq-queue relative min-w-0 scroll-mt-2",
         isQueueBeingDragged && "opacity-0"
       )}>
       {queueDropIndicator === "before" && (
@@ -351,63 +363,65 @@ export function QueueItem({
         </div>
       </div>
 
-      {/* Expanded tab list with smooth collapse transition & continuous vertical connector line */}
+      {/* Expanded tab list with smooth collapse transition & deferred unmount */}
       <div
         className="ytq-collapse"
         data-collapsed={isCollapsed ? "true" : "false"}>
         <div>
-          <div className="relative pl-3 pt-0.5 pb-1 min-w-0">
-            <span
-              aria-hidden="true"
-              style={{ backgroundColor: palette.line }}
-              className="absolute left-1 top-0.5 bottom-1.5 w-[2.5px] rounded-full opacity-90"
-            />
+          {renderContent && (
+            <div className="relative pl-3 pt-0.5 pb-1 min-w-0">
+              <span
+                aria-hidden="true"
+                style={{ backgroundColor: palette.line }}
+                className="absolute left-1 top-0.5 bottom-1.5 w-[2.5px] rounded-full opacity-90"
+              />
 
-            <div
-              role="list"
-              className={cn(
-                "space-y-0.5 min-w-0",
-                tabViewMode === "detailed" && "space-y-1"
-              )}>
-              {queue.tabs.map((tab) => {
-                const videoId = extractVideoId(tab.url || tab.pendingUrl)
-                return (
-                <TabItem
-                  key={tab.id}
-                  tab={tab}
-                  groupColorHex={palette.line}
-                  tabViewMode={tabViewMode}
-                  showAudioIndicator={showAudioIndicator}
-                  closeButtonBehavior={closeButtonBehavior}
-                  realMemoryMb={tabMemoryMap[tab.id!]}
-                  pageImageUrl={pageImageMap[tab.id!]}
-                  cachedTitle={videoId ? videoTitleMap[videoId] : undefined}
-                  isPlayingOverride={playbackStateMap[tab.id!]}
-                  searchQuery={searchQuery}
-                  isBeingDragged={draggedTabId === tab.id}
-                  dropIndicator={
-                    dragOverTabId === tab.id && draggedTabId !== tab.id
-                      ? dragTabPosition
-                      : null
-                  }
-                  onHoverTab={() => fetchTabMemory(tab.id!)}
-                  activeTabId={activeTabId}
-                  onDragStart={onTabDragStart}
-                  onDragOver={onTabDragOver}
-                  onDragEnd={onTabDragEnd}
-                  onDrop={onTabDrop}
-                  handleGoToTab={handleGoToTab}
-                  handleKeyboardMove={handleKeyboardMove}
-                  closeTab={closeTab}
-                  unloadTab={unloadTab}
-                  toggleMuteTab={toggleMuteTab}
-                  togglePlayPauseTab={togglePlayPauseTab}
-                  onContextMenu={onContextMenu}
-                />
-                )
-              })}
+              <div
+                role="list"
+                className={cn(
+                  "space-y-0.5 min-w-0",
+                  tabViewMode === "detailed" && "space-y-1"
+                )}>
+                {queue.tabs.map((tab) => {
+                  const videoId = extractVideoId(tab.url || tab.pendingUrl)
+                  return (
+                    <TabItem
+                      key={tab.id}
+                      tab={tab}
+                      groupColorHex={palette.line}
+                      tabViewMode={tabViewMode}
+                      showAudioIndicator={showAudioIndicator}
+                      closeButtonBehavior={closeButtonBehavior}
+                      realMemoryMb={tabMemoryMap[tab.id!]}
+                      pageImageUrl={pageImageMap[tab.id!]}
+                      cachedTitle={videoId ? videoTitleMap[videoId] : undefined}
+                      isPlayingOverride={playbackStateMap[tab.id!]}
+                      searchQuery={searchQuery}
+                      isBeingDragged={draggedTabId === tab.id}
+                      dropIndicator={
+                        dragOverTabId === tab.id && draggedTabId !== tab.id
+                          ? dragTabPosition
+                          : null
+                      }
+                      onHoverTab={fetchTabMemory}
+                      activeTabId={activeTabId}
+                      onDragStart={onTabDragStart}
+                      onDragOver={onTabDragOver}
+                      onDragEnd={onTabDragEnd}
+                      onDrop={onTabDrop}
+                      handleGoToTab={handleGoToTab}
+                      handleKeyboardMove={handleKeyboardMove}
+                      closeTab={closeTab}
+                      unloadTab={unloadTab}
+                      toggleMuteTab={toggleMuteTab}
+                      togglePlayPauseTab={togglePlayPauseTab}
+                      onContextMenu={onContextMenu}
+                    />
+                  )
+                })}
+              </div>
             </div>
-          </div>
+          )}
         </div>
       </div>
 
@@ -593,4 +607,4 @@ export function QueueItem({
         )}
     </section>
   )
-}
+})

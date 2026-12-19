@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { memo, useState } from "react"
 import { Bookmark, Copy, RotateCcw, Trash2 } from "lucide-react"
 
 import { SavedQueue } from "../lib/saved-queues"
@@ -19,7 +19,7 @@ function formatSavedDate(ts: number): string {
   return new Date(ts).toLocaleDateString()
 }
 
-export function SavedQueuesSection({
+export const SavedQueuesSection = memo(function SavedQueuesSection({
   savedQueues,
   onRestore,
   onCopyMarkdown,
@@ -102,4 +102,4 @@ export function SavedQueuesSection({
       )}
     </section>
   )
-}
+})

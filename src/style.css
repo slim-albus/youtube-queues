@@ -301,6 +301,20 @@
   min-height: 0;
 }
 
+/* Skip layout/paint work for off-screen tab rows (huge win on 100s–1000s of tabs) */
+.ytq-tab-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 44px;
+}
+
+.ytq-tab-row-compact {
+  contain-intrinsic-size: auto 32px;
+}
+
+.ytq-queue {
+  contain: style;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ytq-pop,
   .ytq-slide-down,

@@ -1,4 +1,4 @@
-import React, { useState } from "react"
+import React, { memo, useState } from "react"
 
 import { CloseButtonBehavior, TabViewMode } from "../lib/settings"
 import { Tab } from "../lib/types"
@@ -35,7 +35,7 @@ interface UngroupedTabsSectionProps {
   onContextMenu: (e: React.MouseEvent, tab: Tab) => void
 }
 
-export function UngroupedTabsSection({
+export const UngroupedTabsSection = memo(function UngroupedTabsSection({
   tabs,
   hasQueues,
   isDraggingGroupedTab,
@@ -120,7 +120,7 @@ export function UngroupedTabsSection({
                   ? dragTabPosition
                   : null
               }
-              onHoverTab={() => fetchTabMemory(tab.id!)}
+              onHoverTab={fetchTabMemory}
               activeTabId={activeTabId}
               onDragStart={onTabDragStart}
               onDragOver={onTabDragOver}
@@ -143,4 +143,4 @@ export function UngroupedTabsSection({
       )}
     </section>
   )
-}
+})

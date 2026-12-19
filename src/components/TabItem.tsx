@@ -1,4 +1,4 @@
-import React, { useState } from "react"
+import React, { memo, useState } from "react"
 import {
   Clapperboard,
   History,
@@ -42,7 +42,7 @@ interface TabItemProps {
   searchQuery?: string
   isBeingDragged?: boolean
   dropIndicator?: "before" | "after" | null
-  onHoverTab?: () => void
+  onHoverTab?: (tabId: number) => void
   onDragStart: (e: React.DragEvent, tab: Tab) => void
   onDragOver: (e: React.DragEvent, tab: Tab) => void
   onDragEnd: () => void
@@ -56,7 +56,7 @@ interface TabItemProps {
   onContextMenu: (e: React.MouseEvent, tab: Tab) => void
 }
 
-export function TabItem({
+export const TabItem = memo(function TabItem({
   tab,
   groupColorHex,
   tabViewMode,
@@ -151,6 +151,7 @@ export function TabItem({
               src={getThumbnailUrl(videoId)}
               alt=""
               loading="lazy"
+              decoding="async"
               onError={() => setThumbFailed(true)}
               className={cn(
                 "w-full h-full object-cover transition-opacity motion-reduce:transition-none",
@@ -178,6 +179,7 @@ export function TabItem({
                 src={pageImageUrl}
                 alt=""
                 loading="lazy"
+                decoding="async"
                 referrerPolicy="no-referrer"
                 onError={() => setPageImgFailed(true)}
                 className={cn(
@@ -206,6 +208,7 @@ export function TabItem({
               src={pageImageUrl}
               alt=""
               loading="lazy"
+              decoding="async"
               referrerPolicy="no-referrer"
               onError={() => setPageImgFailed(true)}
               className={cn(
@@ -267,12 +270,15 @@ export function TabItem({
         e.stopPropagation()
         onDrop(e, tab)
       }}
-      className="relative min-w-0">
+      className={cn(
+        "ytq-tab-row relative min-w-0",
+        tabViewMode === "compact" && "ytq-tab-row-compact"
+      )}>
       {dropIndicator === "before" && (
         <div
           aria-hidden="true"
           style={{ backgroundColor: groupColorHex }}
-          className="pointer-events-none absolute -top-0.5 left-1 right-1 h-0.5 rounded-full z-20"
+          className="pointer-events-none absolute top-0 left-1 right-1 h-0.5 rounded-full z-20"
         />
       )}
 
@@ -289,7 +295,9 @@ export function TabItem({
         onDragEnd={onDragEnd}
         onClick={() => handleGoToTab(tab)}
         onKeyDown={handleKeyDown}
-        onMouseEnter={onHoverTab}
+        onMouseEnter={() => {
+          if (onHoverTab && tab.id !== undefined) onHoverTab(tab.id)
+        }}
         onContextMenu={(e) => {
           e.preventDefault()
           onContextMenu(e, tab)
@@ -310,6 +318,8 @@ export function TabItem({
             <img
               src={pageImageUrl}
               alt=""
+              loading="lazy"
+              decoding="async"
               referrerPolicy="no-referrer"
               onError={() => setPageImgFailed(true)}
               className={cn(
@@ -327,6 +337,8 @@ export function TabItem({
                   : tab.favIconUrl || YT_FAVICON_FALLBACK
               }
               alt=""
+              loading="lazy"
+              decoding="async"
               onError={() => setFaviconFailed(true)}
               className={cn(
                 "w-4 h-4 shrink-0 rounded-[3px] transition-opacity motion-reduce:transition-none",
@@ -432,9 +444,9 @@ export function TabItem({
         <div
           aria-hidden="true"
           style={{ backgroundColor: groupColorHex }}
-          className="pointer-events-none absolute -bottom-0.5 left-1 right-1 h-0.5 rounded-full z-20"
+          className="pointer-events-none absolute bottom-0 left-1 right-1 h-0.5 rounded-full z-20"
         />
       )}
     </div>
   )
-}
+})
