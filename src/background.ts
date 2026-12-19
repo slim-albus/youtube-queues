@@ -123,7 +123,13 @@ function schedulePendingDiscard(tabId: number): void {
 
     try {
       const tab = await chrome.tabs.get(tabId)
-      if (!tab.active && !tab.discarded && tab.url?.includes("youtube.com")) {
+      if (
+        !tab.active &&
+        !tab.discarded &&
+        !tab.pendingUrl &&
+        tab.url &&
+        isYoutubeUrl(tab.url)
+      ) {
         chrome.tabs.discard(tabId).catch(() => {})
         removeTabFromLru(tabId)
       }
@@ -513,6 +519,64 @@ async function cacheVideoTitles(
   }
 }
 
+function waitForVideoUrlCommit(
+  tabId: number,
+  expectedVideoId: string,
+  timeoutMs = 5000
+): Promise<boolean> {
+  return new Promise((resolve) => {
+    let settled = false
+    const finish = (committed: boolean) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      chrome.tabs.onUpdated.removeListener(onUpdated)
+      chrome.tabs.onRemoved.removeListener(onRemoved)
+      resolve(committed)
+    }
+
+    const matches = (tab: chrome.tabs.Tab) =>
+      Boolean(
+        tab.url &&
+          !tab.pendingUrl &&
+          extractVideoId(tab.url) === expectedVideoId
+      )
+
+    const onUpdated = (
+      id: number,
+      _changeInfo: chrome.tabs.TabChangeInfo,
+      tab: chrome.tabs.Tab
+    ) => {
+      if (id === tabId && matches(tab)) {
+        finish(true)
+      }
+    }
+
+    const onRemoved = (id: number) => {
+      if (id === tabId) finish(false)
+    }
+
+    const timer = setTimeout(async () => {
+      try {
+        const tab = await chrome.tabs.get(tabId)
+        finish(matches(tab))
+      } catch {
+        finish(false)
+      }
+    }, timeoutMs)
+
+    chrome.tabs.onUpdated.addListener(onUpdated)
+    chrome.tabs.onRemoved.addListener(onRemoved)
+
+    chrome.tabs
+      .get(tabId)
+      .then((tab) => {
+        if (matches(tab)) finish(true)
+      })
+      .catch(() => finish(false))
+  })
+}
+
 async function openPlaylistIntoQueue(options: {
   listId?: string | null
   sourceTabId?: number
@@ -542,7 +606,7 @@ async function openPlaylistIntoQueue(options: {
     return { success: false, count: 0, title: "" }
   }
 
-  // Persist real video titles so tabs sleeping immediately still display cleanly in sidebar
+  // Persist real video titles so sleeping tabs display cleanly right away
   await cacheVideoTitles(playlist.items)
 
   const title = playlist.title || options.fallbackTitle || "YouTube Playlist"
@@ -566,9 +630,7 @@ async function openPlaylistIntoQueue(options: {
   let groupId: number | null = null
   let createdCount = 0
 
-  // Create group on the very first tab and add each subsequent tab directly into it
-  for (let i = 0; i < playlist.items.length; i++) {
-    const item = playlist.items[i]
+  const createAndSleepItem = async (item: PlaylistData["items"][number]) => {
     inFlightVideoIds.add(item.videoId)
     try {
       const newTab = await chrome.tabs.create({
@@ -576,7 +638,7 @@ async function openPlaylistIntoQueue(options: {
         active: false,
         windowId: targetWindowId
       })
-      if (!newTab.id) continue
+      if (!newTab.id) return
 
       const tabId = newTab.id
       managedCreations.add(tabId)
@@ -597,26 +659,42 @@ async function openPlaylistIntoQueue(options: {
       createdCount++
 
       if (settings.autoUnload) {
-        // Attempt immediate sleep to avoid RAM/network bombardment; keep fallback timer
-        schedulePendingDiscard(tabId)
-        chrome.tabs
-          .discard(tabId)
-          .then(() => {
-            clearPendingDiscard(tabId)
-            removeTabFromLru(tabId)
-          })
-          .catch(() => {})
-      }
-
-      // Gentle pacing so Chrome stays responsive on large playlists
-      if (i < playlist.items.length - 1) {
-        await new Promise((resolve) => setTimeout(resolve, 60))
+        // Wait for the real video URL to commit BEFORE discarding (prevents blank tabs!)
+        const committed = await waitForVideoUrlCommit(tabId, item.videoId)
+        if (committed) {
+          try {
+            const tab = await chrome.tabs.get(tabId)
+            if (!tab.active && !tab.discarded) {
+              await chrome.tabs.discard(tabId)
+              clearPendingDiscard(tabId)
+              removeTabFromLru(tabId)
+            }
+          } catch {
+            // Tab closed or already discarded
+          }
+        } else {
+          // URL hasn't committed yet — leave fallback discard armed instead of discarding blank
+          schedulePendingDiscard(tabId)
+        }
       }
     } catch {
       // Skip individual failed tab without aborting the group
     } finally {
       inFlightVideoIds.delete(item.videoId)
     }
+  }
+
+  // Create and name the group on the first succeeding tab before batching the rest
+  let nextIndex = 0
+  while (nextIndex < playlist.items.length && groupId === null) {
+    await createAndSleepItem(playlist.items[nextIndex])
+    nextIndex++
+  }
+
+  const batchSize = 2
+  for (let i = nextIndex; i < playlist.items.length; i += batchSize) {
+    const batch = playlist.items.slice(i, i + batchSize)
+    await Promise.all(batch.map(createAndSleepItem))
   }
 
   return { success: createdCount > 0, count: createdCount, title }
