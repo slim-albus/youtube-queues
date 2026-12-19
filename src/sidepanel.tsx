@@ -145,11 +145,11 @@ function SidePanel() {
   }, [])
 
   const isDark =
-    settings.theme === "dark"
-      ? true
-      : settings.theme === "light"
-        ? false
-        : systemIsDark
+    settings.theme === "light"
+      ? false
+      : settings.theme === "system"
+        ? systemIsDark
+        : true
 
   // Progressive enhancement: follow live browser theme frame colors when available (Firefox)
   useEffect(() => {
@@ -972,7 +972,7 @@ function SidePanel() {
         <>
           <main
             ref={scrollContainerRef}
-            className="flex-1 overflow-y-auto overflow-x-hidden px-2 py-2 space-y-1.5 relative min-w-0">
+            className="flex-1 overflow-y-auto overflow-x-hidden px-2 pt-0 pb-2 relative min-w-0">
             {queues.length === 0 && ungroupedTabs.length === 0 && (
               <div className="flex flex-col items-center justify-center text-center py-12 px-4 text-muted-foreground space-y-2">
                 <p className="text-sm font-medium text-foreground/90">

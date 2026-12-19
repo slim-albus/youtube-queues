@@ -43,7 +43,6 @@ export function TabItem({
   groupColorHex,
   tabViewMode,
   showAudioIndicator,
-  showActiveQueueColorIndicator,
   closeButtonBehavior,
   activeTabId,
   dragOverTabId,
@@ -73,7 +72,6 @@ export function TabItem({
   const displayTitle = cleanVideoTitle(tab.title)
   const videoId = extractVideoId(tab.url || tab.pendingUrl)
   const showThumb = tabViewMode === "detailed" && videoId && !thumbFailed
-  const isGrouped = tab.groupId !== chrome.tabGroups?.TAB_GROUP_ID_NONE
 
   const memoryText = isAsleep
     ? "Asleep (0 MB RAM)"
@@ -105,9 +103,6 @@ export function TabItem({
       handleKeyboardMove(tab, "down")
     }
   }
-
-  const showActiveRing =
-    !isAsleep && isGrouped && showActiveQueueColorIndicator
 
   return (
     <div className="relative min-w-0" role="listitem">
@@ -154,13 +149,7 @@ export function TabItem({
         {/* Left Content */}
         <div className="flex items-center gap-2.5 min-w-0 flex-1 overflow-hidden">
           {tabViewMode === "detailed" ? (
-            <div
-              className="relative w-14 h-8 rounded overflow-hidden shrink-0 bg-card border border-border flex items-center justify-center"
-              style={
-                showActiveRing && isActive
-                  ? { borderColor: groupColorHex }
-                  : undefined
-              }>
+            <div className="relative w-14 h-8 rounded overflow-hidden shrink-0 bg-card border border-border flex items-center justify-center">
               {showThumb ? (
                 <img
                   src={getThumbnailUrl(videoId)}
@@ -191,37 +180,21 @@ export function TabItem({
               )}
             </div>
           ) : (
-            /* Always show the YouTube/site favicon; indicate active queue color via a crisp subtle ring */
-            <div
+            <img
+              src={
+                faviconFailed
+                  ? YT_FAVICON_FALLBACK
+                  : tab.favIconUrl || YT_FAVICON_FALLBACK
+              }
+              alt=""
+              onError={() => setFaviconFailed(true)}
               className={cn(
-                "relative shrink-0 flex items-center justify-center w-5 h-5 rounded-full transition-shadow motion-reduce:transition-none",
-                showActiveRing && "p-0.5"
+                "w-4 h-4 shrink-0 rounded-[3px] transition-opacity motion-reduce:transition-none",
+                isAsleep
+                  ? "grayscale opacity-50 group-hover:opacity-85"
+                  : "opacity-100"
               )}
-              style={
-                showActiveRing
-                  ? {
-                      boxShadow: isActive
-                        ? `0 0 0 1.5px ${groupColorHex}`
-                        : `0 0 0 1px ${groupColorHex}99`
-                    }
-                  : undefined
-              }>
-              <img
-                src={
-                  faviconFailed
-                    ? YT_FAVICON_FALLBACK
-                    : tab.favIconUrl || YT_FAVICON_FALLBACK
-                }
-                alt=""
-                onError={() => setFaviconFailed(true)}
-                className={cn(
-                  "w-3.5 h-3.5 rounded-sm transition-opacity motion-reduce:transition-none",
-                  isAsleep
-                    ? "grayscale opacity-55 group-hover:opacity-90"
-                    : "opacity-100"
-                )}
-              />
-            </div>
+            />
           )}
 
           <div className="min-w-0 flex-1 overflow-hidden">

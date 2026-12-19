@@ -78,7 +78,7 @@ export function UngroupedTabsSection({
       }}
       className={cn(
         "min-w-0 rounded-lg transition-colors motion-reduce:transition-none",
-        hasQueues && "pt-2 mt-1 border-t border-border/60",
+        hasQueues ? "pt-2 mt-1 border-t border-border/60" : "pt-1.5",
         isOverZone && "bg-surface-hover/60 ring-1 ring-ring"
       )}>
       {(hasQueues || isDraggingGroupedTab) && (

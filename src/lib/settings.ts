@@ -4,7 +4,7 @@ export type CloseButtonBehavior = "unload_then_close" | "close"
 export type StatsDisplayLocation = "fab" | "header" | "both"
 export type DuplicateCheckBehavior = "focus_existing" | "allow"
 export type TabViewMode = "compact" | "detailed"
-export type ThemeMode = "system" | "dark" | "light"
+export type ThemeMode = "youtube_dark" | "chrome_dark" | "light" | "system"
 export type NewYoutubeTabLocation = "outside_group" | "beside_active"
 
 export interface AppSettings {
@@ -54,7 +54,7 @@ export const defaultSettings: AppSettings = {
   autoUnload: true,
   closeButtonBehavior: "unload_then_close",
 
-  theme: "system",
+  theme: "youtube_dark",
   tabViewMode: "compact",
   statsDisplayLocation: "fab",
   showAudioIndicator: true,
@@ -86,11 +86,18 @@ export async function updateSettings(
   })
 }
 
-export function applyThemeClass(theme: ThemeMode): void {
+export function applyThemeClass(theme: ThemeMode | string): void {
   const root = document.documentElement
-  root.classList.remove("dark", "light")
-  if (theme === "dark") {
-    root.classList.add("dark")
+  root.classList.remove(
+    "dark",
+    "light",
+    "theme-youtube-dark",
+    "theme-chrome-dark"
+  )
+  if (theme === "youtube_dark") {
+    root.classList.add("theme-youtube-dark")
+  } else if (theme === "chrome_dark" || theme === "dark") {
+    root.classList.add("theme-chrome-dark")
   } else if (theme === "light") {
     root.classList.add("light")
   }

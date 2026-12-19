@@ -203,20 +203,22 @@ export function QueueItem({
     <section
       aria-label={`${queue.group.title || "Unnamed"} queue`}
       className={cn(
-        "relative min-w-0 transition-opacity motion-reduce:transition-none",
+        "relative min-w-0 mb-1 transition-opacity motion-reduce:transition-none",
         isQueueBeingDragged && "opacity-45"
       )}>
       {isQueueDropTarget && queueDragPosition === "before" && (
         <div
-          className="absolute -top-1 left-1 right-1 h-0.5 rounded-full z-30"
+          className="absolute top-0 left-1 right-1 h-0.5 rounded-full z-30"
           style={{ backgroundColor: palette.line }}
         />
       )}
 
-      {/* Chrome Vertical Tabs style solid pill header (draggable to reorder queues; no chevron) */}
+      {/* Opaque sticky wrapper flush with header (zero gap for tabs to peek through) */}
       <div
         className={cn(
-          stickyHeaders ? "sticky top-0 z-20 bg-background py-0.5" : "py-0.5"
+          stickyHeaders
+            ? "sticky top-0 z-20 bg-background pt-1.5 pb-1"
+            : "pt-1.5 pb-1"
         )}>
         <div
           role="button"

@@ -263,6 +263,7 @@ async function ungroupExternalTab(
 }
 
 chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
+  // Check duplicate URL on actual video navigation (not wakeup/reload of same video)
   if (changeInfo.url) {
     // If tab was opened from a grouped YouTube tab and navigates to a non-YouTube URL, pull it out
     const openerGroupId = pendingExternalCheck.get(tabId)
@@ -278,10 +279,11 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
       }
     }
 
+    const prevVideoId = tabIdToVideoId.get(tabId)
+    const vId = extractVideoId(changeInfo.url)
     indexTabVideo(tabId, changeInfo.url)
 
-    const vId = extractVideoId(changeInfo.url)
-    if (vId) {
+    if (vId && prevVideoId !== vId) {
       // Allow intentional duplicates on their original videoId
       if (allowedDuplicateTabIds.has(tabId)) {
         const allowedVid = allowedDuplicateTabIds.get(tabId)
@@ -700,6 +702,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
           if (newTab.id) {
             managedCreations.add(newTab.id)
+            // Mark BOTH original and duplicated tabs as allowed duplicates for this videoId
+            allowedDuplicateTabIds.set(source.id!, videoId)
             allowedDuplicateTabIds.set(newTab.id, videoId)
             indexTabVideo(newTab.id, targetUrl)
 

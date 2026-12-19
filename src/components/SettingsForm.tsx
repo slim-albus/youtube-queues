@@ -191,9 +191,10 @@ export function SettingsForm({
   ]
 
   const themeOptions: { value: ThemeMode; label: string }[] = [
-    { value: "system", label: "Auto" },
-    { value: "dark", label: "Dark" },
-    { value: "light", label: "Light" }
+    { value: "youtube_dark", label: "YT Black" },
+    { value: "chrome_dark", label: "Chrome" },
+    { value: "light", label: "Light" },
+    { value: "system", label: "Auto" }
   ]
 
   const viewModeOptions: { value: TabViewMode; label: string }[] = [
@@ -212,7 +213,7 @@ export function SettingsForm({
       <SettingsSection title="Appearance">
         <SegmentedRow
           label="Theme"
-          description="Auto follows your browser's light/dark mode."
+          description="Chrome doesn't expose theme colors to extensions. Auto tracks OS light/dark mode."
           value={settings.theme}
           options={themeOptions}
           onSelect={(theme) => onChange({ theme })}
@@ -234,14 +235,6 @@ export function SettingsForm({
           description="Use Chrome Vertical Tabs pill colors on queue headers."
           checked={settings.showQueueColorTint}
           onToggle={(showQueueColorTint) => onChange({ showQueueColorTint })}
-        />
-        <ToggleRow
-          label="Queue-colored active ring"
-          description="Highlight active tab icons with their queue color."
-          checked={settings.showActiveQueueColorIndicator}
-          onToggle={(showActiveQueueColorIndicator) =>
-            onChange({ showActiveQueueColorIndicator })
-          }
         />
         <ToggleRow
           label="Audio indicator & mute"
