@@ -55,7 +55,7 @@ export const defaultSettings: AppSettings = {
   closeButtonBehavior: "unload_then_close",
 
   theme: "youtube_dark",
-  tabViewMode: "compact",
+  tabViewMode: "detailed",
   statsDisplayLocation: "fab",
   showAudioIndicator: true,
   stickyQueueHeaders: true,

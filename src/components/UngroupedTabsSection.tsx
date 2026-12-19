@@ -17,6 +17,7 @@ interface UngroupedTabsSectionProps {
   dragOverTabId: number | null
   dragPosition: "before" | "after"
   tabMemoryMap: Record<number, number>
+  playbackStateMap: Record<number, boolean>
   fetchTabMemory: (tabId: number) => void
   onDropToUngroup: () => void
   handleDragStart: (e: React.DragEvent, tab: Tab) => void
@@ -43,6 +44,7 @@ export function UngroupedTabsSection({
   dragOverTabId,
   dragPosition,
   tabMemoryMap,
+  playbackStateMap,
   fetchTabMemory,
   onDropToUngroup,
   handleDragStart,
@@ -109,6 +111,7 @@ export function UngroupedTabsSection({
               showActiveQueueColorIndicator={false}
               closeButtonBehavior={closeButtonBehavior}
               realMemoryMb={tabMemoryMap[tab.id!]}
+              isPlayingOverride={playbackStateMap[tab.id!]}
               onHoverTab={() => fetchTabMemory(tab.id!)}
               activeTabId={activeTabId}
               dragOverTabId={dragOverTabId}

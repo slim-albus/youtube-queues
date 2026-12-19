@@ -16,6 +16,7 @@ import { QueueItem, QueueSortMode } from "./components/QueueItem"
 import { SavedQueuesSection } from "./components/SavedQueuesSection"
 import { SettingsForm } from "./components/SettingsForm"
 import { UngroupedTabsSection } from "./components/UngroupedTabsSection"
+import { bookmarkQueue, bookmarkTab } from "./lib/bookmarks"
 import {
   deleteSavedQueue,
   exportQueueAsMarkdown,
@@ -30,7 +31,7 @@ import {
   getSettings,
   updateSettings
 } from "./lib/settings"
-import { cleanVideoTitle, debounce } from "./lib/utils"
+import { cleanVideoTitle, debounce, extractVideoId } from "./lib/utils"
 
 type TabGroup = chrome.tabGroups.TabGroup
 type Tab = chrome.tabs.Tab
@@ -112,8 +113,11 @@ function SidePanel() {
     }, 2200)
   }, [])
 
-  // Tab live memory cache
+  // Tab live memory cache & real-time video playback state
   const [tabMemoryMap, setTabMemoryMap] = useState<Record<number, number>>({})
+  const [playbackStateMap, setPlaybackStateMap] = useState<
+    Record<number, boolean>
+  >({})
 
   const fetchTabMemory = useCallback(async (tabId: number) => {
     try {
@@ -127,6 +131,37 @@ function SidePanel() {
     } catch {
       // Tab might be sleeping or not injected yet
     }
+    try {
+      const playRes = await chrome.tabs.sendMessage(tabId, {
+        action: "getPlaybackState"
+      })
+      if (playRes && playRes.hasVideo) {
+        const playing = !playRes.paused
+        setPlaybackStateMap((prev) =>
+          prev[tabId] === playing ? prev : { ...prev, [tabId]: playing }
+        )
+      }
+    } catch {
+      // Ignore if tab has no content script
+    }
+  }, [])
+
+  // Subscribe to real-time play/pause/ended events from YouTube content scripts
+  useEffect(() => {
+    const onMessage = (
+      request: any,
+      sender: chrome.runtime.MessageSender
+    ) => {
+      if (request?.action === "playbackStateChanged" && sender.tab?.id) {
+        const tabId = sender.tab.id
+        const playing = !request.paused
+        setPlaybackStateMap((prev) =>
+          prev[tabId] === playing ? prev : { ...prev, [tabId]: playing }
+        )
+      }
+    }
+    chrome.runtime.onMessage.addListener(onMessage)
+    return () => chrome.runtime.onMessage.removeListener(onMessage)
   }, [])
 
   // Track effective dark/light theme matching browser automatically
@@ -297,6 +332,42 @@ function SidePanel() {
 
     setQueues(orderedQueues)
     setUngroupedTabs(standalone)
+
+    // Sync real <video> play/pause state for loaded video tabs
+    const loadedVideoTabIds = allYoutubeTabs
+      .filter((t) => t.id && !t.discarded && extractVideoId(t.url))
+      .map((t) => t.id!)
+    if (loadedVideoTabIds.length > 0) {
+      Promise.all(
+        loadedVideoTabIds.map(async (id) => {
+          try {
+            const res = await chrome.tabs.sendMessage(id, {
+              action: "getPlaybackState"
+            })
+            if (res?.hasVideo) {
+              return [id, !res.paused] as const
+            }
+          } catch {
+            // Ignore tabs without content script
+          }
+          return null
+        })
+      ).then((results) => {
+        setPlaybackStateMap((prev) => {
+          let changed = false
+          const next = { ...prev }
+          for (const entry of results) {
+            if (!entry) continue
+            const [id, playing] = entry
+            if (next[id] !== playing) {
+              next[id] = playing
+              changed = true
+            }
+          }
+          return changed ? next : prev
+        })
+      })
+    }
   }, [])
 
   // Debounced sync to prevent flooding during playback/buffering
@@ -572,8 +643,11 @@ function SidePanel() {
         action: "togglePlayPause"
       })
       if (res?.success) {
-        showToast(res.paused ? "Paused video" : "Playing video")
-        setTimeout(loadData, 200)
+        setPlaybackStateMap((prev) => ({
+          ...prev,
+          [tabId]: !res.paused
+        }))
+        showToast(res.paused ? "Paused" : "Playing")
       } else {
         showToast("No video player ready yet")
       }
@@ -946,6 +1020,24 @@ function SidePanel() {
     loadData()
   }
 
+  const handleBookmarkTab = async (tab: Tab) => {
+    try {
+      const ok = await bookmarkTab(tab)
+      showToast(ok ? "Bookmarked tab" : "Couldn't bookmark tab")
+    } catch {
+      showToast("Bookmark permission required")
+    }
+  }
+
+  const handleBookmarkQueue = async (queue: Queue) => {
+    try {
+      const count = await bookmarkQueue(queue.group, queue.tabs)
+      showToast(`Bookmarked ${count} tab${count === 1 ? "" : "s"}`)
+    } catch {
+      showToast("Bookmark permission required")
+    }
+  }
+
   const handleCopyUrl = async (url: string) => {
     await navigator.clipboard.writeText(url)
     showToast("Copied URL")
@@ -1052,6 +1144,7 @@ function SidePanel() {
                   }
                   tabViewMode={settings.tabViewMode}
                   tabMemoryMap={tabMemoryMap}
+                  playbackStateMap={playbackStateMap}
                   fetchTabMemory={fetchTabMemory}
                   closeButtonBehavior={settings.closeButtonBehavior}
                   setEditTitle={setEditTitle}
@@ -1098,6 +1191,7 @@ function SidePanel() {
               dragOverTabId={dragOverTabId}
               dragPosition={dragPosition}
               tabMemoryMap={tabMemoryMap}
+              playbackStateMap={playbackStateMap}
               fetchTabMemory={fetchTabMemory}
               onDropToUngroup={handleDropToUngroup}
               handleDragStart={handleDragStart}
@@ -1156,11 +1250,14 @@ function SidePanel() {
           y={contextMenu.y}
           tab={contextMenu.tab}
           queues={queues}
+          isDark={isDark}
           onClose={() => setContextMenu(null)}
           onMoveToQueue={handleMoveToQueue}
           onMoveToNewQueue={handleMoveToNewQueue}
           onRemoveFromQueue={handleRemoveFromQueue}
           onDuplicateTab={handleDuplicateTab}
+          onBookmarkTab={handleBookmarkTab}
+          onBookmarkQueue={handleBookmarkQueue}
           onArchiveQueue={archiveQueue}
           onUnloadTab={(tabId) => {
             chrome.tabs.discard(tabId).catch(() => {})

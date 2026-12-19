@@ -22,6 +22,13 @@ chrome.storage.onChanged.addListener((_changes, areaName) => {
   })
 })
 
+function getMainVideo(): HTMLVideoElement | null {
+  return (
+    document.querySelector<HTMLVideoElement>("video.html5-main-video") ||
+    document.querySelector<HTMLVideoElement>("video")
+  )
+}
+
 // Respond to memory and playback control requests from the side panel
 chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
   if (request.action === "getMemory") {
@@ -37,15 +44,30 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
     return true
   }
 
+  if (request.action === "getPlaybackState") {
+    const video = getMainVideo()
+    sendResponse({
+      hasVideo: Boolean(video),
+      paused: video ? video.paused : true
+    })
+    return true
+  }
+
   if (request.action === "togglePlayPause") {
-    const video = document.querySelector("video")
+    const video = getMainVideo()
     if (!video) {
       sendResponse({ success: false })
       return true
     }
     if (video.paused) {
-      video.play().catch(() => {})
-      sendResponse({ success: true, paused: false })
+      video
+        .play()
+        .then(() => {
+          sendResponse({ success: true, paused: false })
+        })
+        .catch(() => {
+          sendResponse({ success: true, paused: video.paused })
+        })
     } else {
       video.pause()
       sendResponse({ success: true, paused: true })
@@ -53,6 +75,28 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
     return true
   }
 })
+
+// Notify side panel immediately whenever the active video plays, pauses, or ends
+function emitPlaybackState(target: EventTarget | null) {
+  if (!(target instanceof HTMLVideoElement)) return
+  // Ignore tiny ad/preview muted micro-elements if main player video exists
+  const mainVideo = document.querySelector("video.html5-main-video")
+  if (mainVideo && target !== mainVideo) return
+  try {
+    chrome.runtime
+      .sendMessage({
+        action: "playbackStateChanged",
+        paused: target.paused
+      })
+      .catch(() => {})
+  } catch {
+    // Extension context invalidated or sidepanel closed
+  }
+}
+
+document.addEventListener("play", (e) => emitPlaybackState(e.target), true)
+document.addEventListener("pause", (e) => emitPlaybackState(e.target), true)
+document.addEventListener("ended", (e) => emitPlaybackState(e.target), true)
 
 interface ResolvedVideoLink {
   url: URL

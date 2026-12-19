@@ -24,6 +24,7 @@ interface TabItemProps {
   dragOverTabId: number | null
   dragPosition: "before" | "after"
   realMemoryMb?: number
+  isPlayingOverride?: boolean
   onHoverTab?: () => void
   handleDragStart: (e: React.DragEvent, tab: Tab) => void
   handleDragOver: (e: React.DragEvent, tab: Tab) => void
@@ -49,6 +50,7 @@ export function TabItem({
   dragOverTabId,
   dragPosition,
   realMemoryMb,
+  isPlayingOverride,
   onHoverTab,
   handleDragStart,
   handleDragOver,
@@ -70,7 +72,8 @@ export function TabItem({
   const isActive = activeTabId === tab.id
   const isAsleep = Boolean(tab.discarded)
   const isMuted = Boolean(tab.mutedInfo?.muted)
-  const isPlaying = Boolean(tab.audible) && !isMuted
+  const isVideoPlaying =
+    isPlayingOverride !== undefined ? isPlayingOverride : Boolean(tab.audible)
   const displayTitle = cleanVideoTitle(tab.title)
   const videoId = extractVideoId(tab.url || tab.pendingUrl)
   const showThumb = tabViewMode === "detailed" && videoId && !thumbFailed
@@ -206,16 +209,6 @@ export function TabItem({
               title={`${displayTitle} • ${memoryText}`}>
               {displayTitle}
             </span>
-
-            {tabViewMode === "detailed" && !isAsleep && (
-              <div className="flex items-center gap-1.5 mt-0.5 text-[10.5px] text-muted-foreground tabular-nums">
-                {isPlaying ? (
-                  <span className="text-foreground font-medium">Playing</span>
-                ) : (
-                  <span>{realMemoryMb ? `${realMemoryMb} MB` : "Active"}</span>
-                )}
-              </div>
-            )}
           </div>
         </div>
 
@@ -225,15 +218,15 @@ export function TabItem({
             <button
               type="button"
               onClick={(e) => togglePlayPauseTab(tab.id!, e)}
-              aria-label={tab.audible ? "Pause video" : "Play video"}
+              aria-label={isVideoPlaying ? "Pause video" : "Play video"}
               className={cn(
                 "p-1 rounded-md hover:bg-background/60 text-foreground transition-all motion-reduce:transition-none focus-visible:opacity-100 focus-visible:pointer-events-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                tab.audible
+                isVideoPlaying
                   ? "opacity-90"
                   : "opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto"
               )}
-              title={tab.audible ? "Pause" : "Play"}>
-              {tab.audible ? (
+              title={isVideoPlaying ? "Pause" : "Play"}>
+              {isVideoPlaying ? (
                 <Pause size={12.5} strokeWidth={1.85} aria-hidden="true" />
               ) : (
                 <Play size={12.5} strokeWidth={1.85} aria-hidden="true" />

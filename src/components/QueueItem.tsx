@@ -46,6 +46,7 @@ interface QueueItemProps {
   tabViewMode: TabViewMode
   closeButtonBehavior: CloseButtonBehavior
   tabMemoryMap: Record<number, number>
+  playbackStateMap: Record<number, boolean>
   fetchTabMemory: (tabId: number) => void
   setEditTitle: (val: string) => void
   startRename: (group: TabGroup, e: React.MouseEvent) => void
@@ -98,6 +99,7 @@ export function QueueItem({
   tabViewMode,
   closeButtonBehavior,
   tabMemoryMap,
+  playbackStateMap,
   fetchTabMemory,
   setEditTitle,
   startRename,
@@ -407,6 +409,7 @@ export function QueueItem({
                 showActiveQueueColorIndicator={showActiveQueueColorIndicator}
                 closeButtonBehavior={closeButtonBehavior}
                 realMemoryMb={tabMemoryMap[tab.id!]}
+                isPlayingOverride={playbackStateMap[tab.id!]}
                 onHoverTab={() => fetchTabMemory(tab.id!)}
                 activeTabId={activeTabId}
                 dragOverTabId={dragOverTabId}

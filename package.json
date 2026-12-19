@@ -42,7 +42,8 @@
       "tabs",
       "tabGroups",
       "storage",
-      "contextMenus"
+      "contextMenus",
+      "bookmarks"
     ],
     "host_permissions": [
       "*://*.youtube.com/*",
