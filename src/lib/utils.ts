@@ -75,6 +75,20 @@ export function hexToRgba(hex: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`
 }
 
+export function isYoutubeUrl(url?: string): boolean {
+  if (!url) return false
+  try {
+    const parsed = new URL(url)
+    return (
+      parsed.hostname === "youtube.com" ||
+      parsed.hostname.endsWith(".youtube.com") ||
+      parsed.hostname === "youtu.be"
+    )
+  } catch {
+    return false
+  }
+}
+
 /**
  * Extract YouTube video ID from watch, shorts, embed, or youtu.be URLs.
  */

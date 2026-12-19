@@ -5,6 +5,7 @@ export type StatsDisplayLocation = "fab" | "header" | "both"
 export type DuplicateCheckBehavior = "focus_existing" | "allow"
 export type TabViewMode = "compact" | "detailed"
 export type ThemeMode = "system" | "dark" | "light"
+export type NewYoutubeTabLocation = "outside_group" | "beside_active"
 
 export interface AppSettings {
   // Video Link Behavior
@@ -12,6 +13,8 @@ export interface AppSettings {
   ctrlClickBehavior: ClickBehavior
   middleClickBehavior: MiddleClickBehavior
   duplicateCheckBehavior: DuplicateCheckBehavior
+  openExternalLinksOutsideGroup: boolean
+  newYoutubeTabLocation: NewYoutubeTabLocation
   queueMixVideos: boolean
   queueChannelUploadVideos: boolean
   queuePlaylistSidebarVideos: boolean
@@ -32,6 +35,7 @@ export interface AppSettings {
   showActiveQueueColorIndicator: boolean
   autoScrollToActiveTab: boolean
   autoScrollOnDrag: boolean
+  openBrowserGroupOnExpand: boolean
   keepBrowserGroupsCollapsed: boolean
 }
 
@@ -40,6 +44,8 @@ export const defaultSettings: AppSettings = {
   ctrlClickBehavior: "same_tab",
   middleClickBehavior: "background",
   duplicateCheckBehavior: "focus_existing",
+  openExternalLinksOutsideGroup: true,
+  newYoutubeTabLocation: "outside_group",
   queueMixVideos: true,
   queueChannelUploadVideos: true,
   queuePlaylistSidebarVideos: true,
@@ -58,6 +64,7 @@ export const defaultSettings: AppSettings = {
   showActiveQueueColorIndicator: true,
   autoScrollToActiveTab: true,
   autoScrollOnDrag: true,
+  openBrowserGroupOnExpand: true,
   keepBrowserGroupsCollapsed: false
 }
 

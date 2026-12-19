@@ -1,5 +1,5 @@
 import { AppSettings, defaultSettings } from "./lib/settings"
-import { extractVideoId } from "./lib/utils"
+import { extractVideoId, isYoutubeUrl } from "./lib/utils"
 
 export { extractVideoId }
 
@@ -15,6 +15,12 @@ const pendingDiscardTimers = new Map<number, ReturnType<typeof setTimeout>>()
 const videoIdToTabId = new Map<string, number>()
 const tabIdToVideoId = new Map<number, string>()
 let cacheSeedPromise: Promise<void> | null = null
+
+// Intentional duplicate tabs allowed to coexist with duplicateCheckBehavior = "focus_existing"
+const allowedDuplicateTabIds = new Map<number, string | null>()
+
+// Tabs opened from a grouped YouTube tab whose final URL wasn't known yet
+const pendingExternalCheck = new Map<number, number>()
 
 const DISCARD_FALLBACK_MS = 10_000
 
@@ -232,21 +238,72 @@ chrome.tabs.onActivated.addListener(async (activeInfo) => {
   }
 })
 
+function isHttpUrl(url?: string): boolean {
+  if (!url) return false
+  return url.startsWith("http://") || url.startsWith("https://")
+}
+
+async function ungroupExternalTab(
+  tabId: number,
+  groupId: number
+): Promise<void> {
+  try {
+    const groupTabs = await chrome.tabs.query({ groupId })
+    const lastIndex = groupTabs.reduce(
+      (max, t) => Math.max(max, t.index),
+      -1
+    )
+    await chrome.tabs.ungroup(tabId)
+    if (lastIndex >= 0) {
+      await chrome.tabs.move(tabId, { index: lastIndex }).catch(() => {})
+    }
+  } catch {
+    // Tab or group may already be closed
+  }
+}
+
 chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
   if (changeInfo.url) {
+    // If tab was opened from a grouped YouTube tab and navigates to a non-YouTube URL, pull it out
+    const openerGroupId = pendingExternalCheck.get(tabId)
+    if (openerGroupId !== undefined && isHttpUrl(changeInfo.url)) {
+      pendingExternalCheck.delete(tabId)
+      const settings = await getCachedSettings()
+      if (
+        settings.openExternalLinksOutsideGroup &&
+        !isYoutubeUrl(changeInfo.url) &&
+        tab.groupId === openerGroupId
+      ) {
+        await ungroupExternalTab(tabId, openerGroupId)
+      }
+    }
+
     indexTabVideo(tabId, changeInfo.url)
 
     const vId = extractVideoId(changeInfo.url)
     if (vId) {
-      const settings = await getCachedSettings()
-      if (settings.duplicateCheckBehavior === "focus_existing") {
-        const dup = await findDuplicateTab(vId, tabId)
-        if (dup && dup.id) {
-          clearPendingDiscard(tabId)
-          unindexTab(tabId)
-          chrome.tabs.remove(tabId).catch(() => {})
-          await focusExistingTab(dup)
-          return
+      // Allow intentional duplicates on their original videoId
+      if (allowedDuplicateTabIds.has(tabId)) {
+        const allowedVid = allowedDuplicateTabIds.get(tabId)
+        if (!allowedVid || allowedVid === vId) {
+          allowedDuplicateTabIds.set(tabId, vId)
+        } else {
+          // User navigated to a different video — resume normal duplicate checking
+          allowedDuplicateTabIds.delete(tabId)
+        }
+      }
+
+      if (!allowedDuplicateTabIds.has(tabId)) {
+        const settings = await getCachedSettings()
+        if (settings.duplicateCheckBehavior === "focus_existing") {
+          const dup = await findDuplicateTab(vId, tabId)
+          if (dup && dup.id) {
+            clearPendingDiscard(tabId)
+            unindexTab(tabId)
+            chrome.tabs.remove(tabId).catch(() => {})
+            await focusExistingTab(dup)
+            return
+          }
         }
       }
     }
@@ -283,6 +340,8 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   clearPendingDiscard(tabId)
   unindexTab(tabId)
   managedCreations.delete(tabId)
+  allowedDuplicateTabIds.delete(tabId)
+  pendingExternalCheck.delete(tabId)
 })
 
 // Fallback routing logic (only for links opened outside our click interceptor)
@@ -294,16 +353,17 @@ chrome.tabs.onCreated.addListener(async (tab) => {
   }
 
   const url = tab.url || tab.pendingUrl
+  const settings = await getCachedSettings()
+  const isYt = isYoutubeUrl(url)
 
-  if (url && (url.includes("youtube.com") || url.includes("youtu.be"))) {
-    const settings = await getCachedSettings()
-
-    // Duplicate check (skip if message handler is currently creating this videoId)
+  if (url && isYt) {
+    // Duplicate check (skip if message handler is currently creating this videoId or intentional dup)
     const videoId = extractVideoId(url)
     if (
       videoId &&
       settings.duplicateCheckBehavior === "focus_existing" &&
-      !inFlightVideoIds.has(videoId)
+      !inFlightVideoIds.has(videoId) &&
+      !allowedDuplicateTabIds.has(tab.id)
     ) {
       const dup = await findDuplicateTab(videoId, tab.id)
       if (dup && dup.id) {
@@ -324,17 +384,31 @@ chrome.tabs.onCreated.addListener(async (tab) => {
   if (tab.openerTabId) {
     try {
       const opener = await chrome.tabs.get(tab.openerTabId)
-      if (
-        opener.url?.includes("youtube.com") &&
-        opener.groupId !== chrome.tabGroups.TAB_GROUP_ID_NONE
-      ) {
-        await chrome.tabs.group({ groupId: opener.groupId, tabIds: tab.id })
+      const noneGroupId = chrome.tabGroups.TAB_GROUP_ID_NONE
+      const openerIsGroupedYt =
+        isYoutubeUrl(opener.url) &&
+        opener.groupId !== noneGroupId
 
-        const settings = await getCachedSettings()
-        if (settings.keepBrowserGroupsCollapsed) {
-          chrome.tabGroups
-            .update(opener.groupId, { collapsed: true })
-            .catch(() => {})
+      if (openerIsGroupedYt) {
+        if (url && isHttpUrl(url)) {
+          if (isYt) {
+            // Keep YouTube links inside the queue group
+            await chrome.tabs.group({ groupId: opener.groupId, tabIds: tab.id })
+            if (settings.keepBrowserGroupsCollapsed) {
+              chrome.tabGroups
+                .update(opener.groupId, { collapsed: true })
+                .catch(() => {})
+            }
+          } else if (
+            settings.openExternalLinksOutsideGroup &&
+            tab.groupId === opener.groupId
+          ) {
+            // Non-YouTube link opened from a grouped YouTube tab: pull it outside the group
+            await ungroupExternalTab(tab.id, opener.groupId)
+          }
+        } else {
+          // URL not populated yet (e.g. blank tab transitioning to external link)
+          pendingExternalCheck.set(tab.id, opener.groupId)
         }
       }
     } catch {
@@ -599,6 +673,109 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         }
       }
       sendResponse({ success: true })
+    })()
+    return true
+  }
+
+  // Intentionally duplicate a tab (bypasses duplicate checking)
+  if (request.action === "duplicateTab" && request.tabId) {
+    ;(async () => {
+      try {
+        const source = await chrome.tabs.get(request.tabId)
+        const targetUrl = source.url || source.pendingUrl
+        if (!targetUrl) {
+          sendResponse({ success: false })
+          return
+        }
+
+        const videoId = extractVideoId(targetUrl)
+        if (videoId) inFlightVideoIds.add(videoId)
+        try {
+          const newTab = await chrome.tabs.create({
+            url: targetUrl,
+            active: Boolean(request.active),
+            index: source.index + 1,
+            windowId: source.windowId
+          })
+
+          if (newTab.id) {
+            managedCreations.add(newTab.id)
+            allowedDuplicateTabIds.set(newTab.id, videoId)
+            indexTabVideo(newTab.id, targetUrl)
+
+            if (source.groupId !== chrome.tabGroups.TAB_GROUP_ID_NONE) {
+              await chrome.tabs.group({
+                tabIds: newTab.id,
+                groupId: source.groupId
+              })
+            }
+
+            if (!request.active) {
+              const settings = await getCachedSettings()
+              if (settings.autoUnload) {
+                schedulePendingDiscard(newTab.id)
+              }
+            }
+          }
+
+          sendResponse({ success: true, tabId: newTab.id })
+        } finally {
+          if (videoId) inFlightVideoIds.delete(videoId)
+        }
+      } catch {
+        sendResponse({ success: false })
+      }
+    })()
+    return true
+  }
+
+  // Open a new YouTube home tab (outside group or beside active tab)
+  if (request.action === "openNewYoutubeTab") {
+    ;(async () => {
+      try {
+        const settings = await getCachedSettings()
+        const location =
+          request.location || settings.newYoutubeTabLocation || "outside_group"
+
+        if (location === "beside_active") {
+          const [activeTab] = await chrome.tabs.query({
+            active: true,
+            currentWindow: true
+          })
+          const newTab = await chrome.tabs.create({
+            url: "https://www.youtube.com",
+            active: true,
+            index: activeTab ? activeTab.index + 1 : undefined,
+            windowId: activeTab?.windowId
+          })
+          if (newTab.id) {
+            managedCreations.add(newTab.id)
+            if (
+              activeTab &&
+              activeTab.groupId !== chrome.tabGroups.TAB_GROUP_ID_NONE
+            ) {
+              await chrome.tabs
+                .group({ tabIds: newTab.id, groupId: activeTab.groupId })
+                .catch(() => {})
+            }
+          }
+          sendResponse({ success: true, tabId: newTab.id })
+        } else {
+          const newTab = await chrome.tabs.create({
+            url: "https://www.youtube.com",
+            active: true
+          })
+          if (newTab.id) {
+            managedCreations.add(newTab.id)
+            if (newTab.groupId !== chrome.tabGroups.TAB_GROUP_ID_NONE) {
+              await chrome.tabs.ungroup(newTab.id).catch(() => {})
+            }
+          }
+          sendResponse({ success: true, tabId: newTab.id })
+        }
+      } catch {
+        sendResponse({ success: false })
+      }
     })()
     return true
   }
