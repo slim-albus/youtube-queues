@@ -2,7 +2,7 @@
   "name": "youtube-queues",
   "displayName": "YouTube Queues",
   "version": "1.0.0",
-  "description": "Organize YouTube tabs into color-coded queues with auto-sleeping to save memory.",
+  "description": "Organize YouTube tabs into queues with auto-sleeping to save memory.",
   "author": "Brooks <brookayneabeba@gmail.com>",
   "license": "MIT",
   "scripts": {
