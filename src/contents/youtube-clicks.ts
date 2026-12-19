@@ -44,6 +44,20 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
     return true
   }
 
+  if (request.action === "getPageImage") {
+    const avatarEl = document.querySelector<HTMLImageElement>(
+      "yt-avatar-shape img, #channel-header-container img#img, yt-page-header-view-model img"
+    )
+    const ogImage = document
+      .querySelector<HTMLMetaElement>('meta[property="og:image"]')
+      ?.content?.trim()
+    const imageUrl =
+      (avatarEl?.src && avatarEl.src.startsWith("http") ? avatarEl.src : "") ||
+      (ogImage && ogImage.startsWith("http") ? ogImage : "")
+    sendResponse({ imageUrl: imageUrl || null })
+    return true
+  }
+
   if (request.action === "getPlaybackState") {
     const video = getMainVideo()
     sendResponse({

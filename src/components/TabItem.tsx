@@ -1,5 +1,18 @@
 import React, { useState } from "react"
-import { Moon, Pause, Play, Volume2, VolumeX, X } from "lucide-react"
+import {
+  Clapperboard,
+  History,
+  Library,
+  ListVideo,
+  Moon,
+  Pause,
+  Play,
+  Search,
+  User,
+  Volume2,
+  VolumeX,
+  X
+} from "lucide-react"
 
 import { CloseButtonBehavior, TabViewMode } from "../lib/settings"
 import { Tab } from "../lib/types"
@@ -7,7 +20,8 @@ import {
   cleanVideoTitle,
   cn,
   extractVideoId,
-  getThumbnailUrl
+  getThumbnailUrl,
+  getYoutubePageType
 } from "../lib/utils"
 import { HighlightText } from "./HighlightText"
 import { YouTubeIcon } from "./YouTubeIcon"
@@ -16,16 +30,16 @@ const YT_FAVICON_FALLBACK = "https://www.youtube.com/favicon.ico"
 
 interface TabItemProps {
   tab: Tab
-  groupColorHex: string
   tabViewMode: TabViewMode
   showAudioIndicator: boolean
   closeButtonBehavior: CloseButtonBehavior
   activeTabId: number | null
-  dragOverTabId: number | null
-  dragPosition: "before" | "after"
   realMemoryMb?: number
+  pageImageUrl?: string
   isPlayingOverride?: boolean
   searchQuery?: string
+  shiftPx?: number
+  isBeingDragged?: boolean
   onHoverTab?: () => void
   handleDragStart: (e: React.DragEvent, tab: Tab) => void
   handleDragOver: (e: React.DragEvent, tab: Tab) => void
@@ -43,16 +57,16 @@ interface TabItemProps {
 
 export function TabItem({
   tab,
-  groupColorHex,
   tabViewMode,
   showAudioIndicator,
   closeButtonBehavior,
   activeTabId,
-  dragOverTabId,
-  dragPosition,
   realMemoryMb,
+  pageImageUrl,
   isPlayingOverride,
   searchQuery = "",
+  shiftPx = 0,
+  isBeingDragged = false,
   onHoverTab,
   handleDragStart,
   handleDragOver,
@@ -68,17 +82,19 @@ export function TabItem({
   onContextMenu
 }: TabItemProps) {
   const [thumbFailed, setThumbFailed] = useState(false)
+  const [pageImgFailed, setPageImgFailed] = useState(false)
   const [faviconFailed, setFaviconFailed] = useState(false)
 
-  const isDragTarget = dragOverTabId === tab.id
+  const targetUrl = tab.url || tab.pendingUrl
   const isActive = activeTabId === tab.id
   const isAsleep = Boolean(tab.discarded)
   const isMuted = Boolean(tab.mutedInfo?.muted)
   const isVideoPlaying =
     isPlayingOverride !== undefined ? isPlayingOverride : Boolean(tab.audible)
   const displayTitle = cleanVideoTitle(tab.title)
-  const videoId = extractVideoId(tab.url || tab.pendingUrl)
-  const showThumb = tabViewMode === "detailed" && videoId && !thumbFailed
+  const videoId = extractVideoId(targetUrl)
+  const pageType = getYoutubePageType(targetUrl)
+  const showVideoThumb = pageType === "video" && videoId && !thumbFailed
 
   const memoryText = isAsleep
     ? "Asleep (0 MB RAM)"
@@ -111,15 +127,167 @@ export function TabItem({
     }
   }
 
-  return (
-    <div className="relative min-w-0" role="listitem">
-      {isDragTarget && dragPosition === "before" && (
-        <div
-          className="absolute -top-px left-1 right-1 h-0.5 z-10 rounded-full"
-          style={{ backgroundColor: groupColorHex }}
-        />
-      )}
+  const renderThumbnail = () => {
+    const dimClass = isAsleep
+      ? "grayscale opacity-60 group-hover:opacity-90"
+      : "opacity-100"
 
+    if (pageType === "video") {
+      return (
+        <div className="relative w-14 h-8 rounded overflow-hidden shrink-0 bg-card border border-border flex items-center justify-center">
+          {showVideoThumb ? (
+            <img
+              src={getThumbnailUrl(videoId)}
+              alt=""
+              loading="lazy"
+              onError={() => setThumbFailed(true)}
+              className={cn(
+                "w-full h-full object-cover transition-opacity motion-reduce:transition-none",
+                dimClass
+              )}
+            />
+          ) : (
+            <Play
+              size={13}
+              strokeWidth={1.75}
+              aria-hidden="true"
+              className="text-muted-foreground"
+            />
+          )}
+        </div>
+      )
+    }
+
+    if (pageType === "channel") {
+      return (
+        <div className="relative w-14 h-8 shrink-0 flex items-center justify-center">
+          <div className="w-8 h-8 rounded-full overflow-hidden bg-card border border-border flex items-center justify-center">
+            {pageImageUrl && !pageImgFailed ? (
+              <img
+                src={pageImageUrl}
+                alt=""
+                loading="lazy"
+                onError={() => setPageImgFailed(true)}
+                className={cn(
+                  "w-full h-full object-cover transition-opacity motion-reduce:transition-none",
+                  dimClass
+                )}
+              />
+            ) : (
+              <User
+                size={14}
+                strokeWidth={1.75}
+                aria-hidden="true"
+                className="text-muted-foreground"
+              />
+            )}
+          </div>
+        </div>
+      )
+    }
+
+    if (pageType === "playlist") {
+      return (
+        <div className="relative w-14 h-8 rounded overflow-hidden shrink-0 bg-card border border-border flex items-center justify-center">
+          {pageImageUrl && !pageImgFailed ? (
+            <img
+              src={pageImageUrl}
+              alt=""
+              loading="lazy"
+              onError={() => setPageImgFailed(true)}
+              className={cn(
+                "w-full h-full object-cover transition-opacity motion-reduce:transition-none",
+                dimClass
+              )}
+            />
+          ) : (
+            <ListVideo
+              size={15}
+              strokeWidth={1.75}
+              aria-hidden="true"
+              className="text-muted-foreground"
+            />
+          )}
+        </div>
+      )
+    }
+
+    if (pageType === "search") {
+      return (
+        <div className="w-14 h-8 rounded shrink-0 bg-card border border-border flex items-center justify-center">
+          <Search
+            size={14}
+            strokeWidth={1.75}
+            aria-hidden="true"
+            className="text-muted-foreground"
+          />
+        </div>
+      )
+    }
+
+    if (pageType === "subscriptions") {
+      return (
+        <div className="w-14 h-8 rounded shrink-0 bg-card border border-border flex items-center justify-center">
+          <Clapperboard
+            size={14}
+            strokeWidth={1.75}
+            aria-hidden="true"
+            className="text-muted-foreground"
+          />
+        </div>
+      )
+    }
+
+    if (pageType === "history") {
+      return (
+        <div className="w-14 h-8 rounded shrink-0 bg-card border border-border flex items-center justify-center">
+          <History
+            size={14}
+            strokeWidth={1.75}
+            aria-hidden="true"
+            className="text-muted-foreground"
+          />
+        </div>
+      )
+    }
+
+    if (pageType === "library") {
+      return (
+        <div className="w-14 h-8 rounded shrink-0 bg-card border border-border flex items-center justify-center">
+          <Library
+            size={14}
+            strokeWidth={1.75}
+            aria-hidden="true"
+            className="text-muted-foreground"
+          />
+        </div>
+      )
+    }
+
+    // Home & general youtube.com pages: YouTube red card with white play center
+    return (
+      <div
+        className={cn(
+          "relative w-14 h-8 rounded overflow-hidden shrink-0 bg-[#ff0000] flex items-center justify-center transition-opacity motion-reduce:transition-none",
+          dimClass
+        )}>
+        <YouTubeIcon size={20} />
+      </div>
+    )
+  }
+
+  return (
+    <div
+      role="listitem"
+      style={
+        shiftPx !== 0
+          ? { transform: `translateY(${shiftPx}px)` }
+          : undefined
+      }
+      className={cn(
+        "relative min-w-0 transition-transform duration-150 ease-out motion-reduce:transition-none",
+        isBeingDragged && "opacity-35 scale-[0.98]"
+      )}>
       <div
         role="button"
         tabIndex={0}
@@ -156,40 +324,19 @@ export function TabItem({
         {/* Left Content */}
         <div className="flex items-center gap-2.5 min-w-0 flex-1 overflow-hidden">
           {tabViewMode === "detailed" ? (
-            <div
+            renderThumbnail()
+          ) : pageType === "channel" && pageImageUrl && !pageImgFailed ? (
+            <img
+              src={pageImageUrl}
+              alt=""
+              onError={() => setPageImgFailed(true)}
               className={cn(
-                "relative w-14 h-8 rounded overflow-hidden shrink-0 flex items-center justify-center",
-                !videoId
-                  ? cn(
-                      "bg-[#ff0000] transition-opacity motion-reduce:transition-none",
-                      isAsleep && "grayscale opacity-65 group-hover:opacity-90"
-                    )
-                  : "bg-card border border-border"
-              )}>
-              {showThumb ? (
-                <img
-                  src={getThumbnailUrl(videoId)}
-                  alt=""
-                  loading="lazy"
-                  onError={() => setThumbFailed(true)}
-                  className={cn(
-                    "w-full h-full object-cover transition-opacity motion-reduce:transition-none",
-                    isAsleep
-                      ? "grayscale opacity-65 group-hover:opacity-90"
-                      : "opacity-100"
-                  )}
-                />
-              ) : !videoId ? (
-                <YouTubeIcon size={20} />
-              ) : (
-                <Play
-                  size={13}
-                  strokeWidth={1.75}
-                  aria-hidden="true"
-                  className="text-muted-foreground"
-                />
+                "w-4 h-4 shrink-0 rounded-full object-cover transition-opacity motion-reduce:transition-none",
+                isAsleep
+                  ? "grayscale opacity-50 group-hover:opacity-85"
+                  : "opacity-100"
               )}
-            </div>
+            />
           ) : (
             <img
               src={
@@ -275,7 +422,6 @@ export function TabItem({
             </button>
           )}
 
-          {/* Unified single sleep / close action button on hover */}
           <button
             type="button"
             onClick={handleSingleButtonClick}
@@ -299,13 +445,6 @@ export function TabItem({
           </button>
         </div>
       </div>
-
-      {isDragTarget && dragPosition === "after" && (
-        <div
-          className="absolute -bottom-px left-1 right-1 h-0.5 z-10 rounded-full"
-          style={{ backgroundColor: groupColorHex }}
-        />
-      )}
     </div>
   )
 }

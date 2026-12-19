@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { Queue, Tab } from "../lib/types"
-import { debounce, extractVideoId } from "../lib/utils"
+import { debounce, extractVideoId, getYoutubePageType } from "../lib/utils"
 
 export function useQueuesData() {
   const [queues, setQueues] = useState<Queue[]>([])
@@ -16,6 +16,7 @@ export function useQueuesData() {
   const hasInitializedCollapseRef = useRef(false)
 
   const [tabMemoryMap, setTabMemoryMap] = useState<Record<number, number>>({})
+  const [pageImageMap, setPageImageMap] = useState<Record<number, string>>({})
   const [playbackStateMap, setPlaybackStateMap] = useState<
     Record<number, boolean>
   >({})
@@ -40,6 +41,20 @@ export function useQueuesData() {
         const playing = !playRes.paused
         setPlaybackStateMap((prev) =>
           prev[tabId] === playing ? prev : { ...prev, [tabId]: playing }
+        )
+      }
+    } catch {
+      // Ignore tabs without content script
+    }
+    try {
+      const imgRes = await chrome.tabs.sendMessage(tabId, {
+        action: "getPageImage"
+      })
+      if (imgRes?.imageUrl) {
+        setPageImageMap((prev) =>
+          prev[tabId] === imgRes.imageUrl
+            ? prev
+            : { ...prev, [tabId]: imgRes.imageUrl }
         )
       }
     } catch {
@@ -132,6 +147,44 @@ export function useQueuesData() {
       .filter((t) => t.id && !t.discarded && extractVideoId(t.url))
       .map((t) => t.id!)
 
+    const loadedProfileOrPlaylistTabIds = allYoutubeTabs
+      .filter((t) => {
+        if (!t.id || t.discarded) return false
+        const type = getYoutubePageType(t.url)
+        return type === "channel" || type === "playlist"
+      })
+      .map((t) => t.id!)
+
+    if (loadedProfileOrPlaylistTabIds.length > 0) {
+      Promise.all(
+        loadedProfileOrPlaylistTabIds.map(async (id) => {
+          try {
+            const res = await chrome.tabs.sendMessage(id, {
+              action: "getPageImage"
+            })
+            if (res?.imageUrl) return [id, res.imageUrl as string] as const
+          } catch {
+            // Ignore tabs without content script
+          }
+          return null
+        })
+      ).then((results) => {
+        setPageImageMap((prev) => {
+          let changed = false
+          const next = { ...prev }
+          for (const entry of results) {
+            if (!entry) continue
+            const [id, url] = entry
+            if (next[id] !== url) {
+              next[id] = url
+              changed = true
+            }
+          }
+          return changed ? next : prev
+        })
+      })
+    }
+
     if (loadedVideoTabIds.length > 0) {
       Promise.all(
         loadedVideoTabIds.map(async (id) => {
@@ -195,6 +248,7 @@ export function useQueuesData() {
     collapsedGroupIds,
     setCollapsedGroupIds,
     tabMemoryMap,
+    pageImageMap,
     playbackStateMap,
     fetchTabDetails,
     setTabPlaying,

@@ -63,6 +63,48 @@ export function isYoutubeUrl(url?: string): boolean {
   }
 }
 
+export type YouTubePageType =
+  | "video"
+  | "channel"
+  | "playlist"
+  | "search"
+  | "subscriptions"
+  | "history"
+  | "library"
+  | "home"
+
+export function getYoutubePageType(url?: string): YouTubePageType {
+  if (!url) return "home"
+  if (extractVideoId(url)) return "video"
+  try {
+    const { pathname, searchParams } = new URL(url)
+    if (
+      pathname.startsWith("/@") ||
+      pathname.startsWith("/channel/") ||
+      pathname.startsWith("/c/") ||
+      pathname.startsWith("/user/")
+    ) {
+      return "channel"
+    }
+    if (pathname === "/playlist" && searchParams.has("list")) {
+      return "playlist"
+    }
+    if (pathname === "/results") return "search"
+    if (pathname.startsWith("/feed/subscriptions")) return "subscriptions"
+    if (pathname.startsWith("/feed/history")) return "history"
+    if (
+      pathname.startsWith("/feed/library") ||
+      pathname.startsWith("/feed/you") ||
+      pathname.startsWith("/feed/playlists")
+    ) {
+      return "library"
+    }
+  } catch {
+    return "home"
+  }
+  return "home"
+}
+
 /**
  * Extract YouTube video ID from watch, shorts, embed, or youtu.be URLs.
  */
@@ -111,6 +153,31 @@ export function formatRam(mb: number): string {
     return `~${(mb / 1000).toFixed(1)} GB`
   }
   return `~${mb} MB`
+}
+
+export function computeDragShift(
+  ids: (number | undefined)[],
+  itemIdx: number,
+  draggedId: number | null,
+  dragOverId: number | null,
+  position: "before" | "after",
+  stepPx: number
+): number {
+  if (draggedId === null || dragOverId === null) return 0
+  const targetIdx = ids.indexOf(dragOverId)
+  if (targetIdx === -1) return 0
+
+  const srcIdx = ids.indexOf(draggedId)
+  const insertSlot = targetIdx + (position === "after" ? 1 : 0)
+
+  if (srcIdx === -1) {
+    return itemIdx >= insertSlot ? stepPx : 0
+  }
+  if (itemIdx === srcIdx) return 0
+  if (insertSlot > srcIdx) {
+    return itemIdx > srcIdx && itemIdx < insertSlot ? -stepPx : 0
+  }
+  return itemIdx >= insertSlot && itemIdx < srcIdx ? stepPx : 0
 }
 
 export function debounce<T extends (...args: any[]) => void>(

@@ -30,7 +30,7 @@ import {
   updateSettings
 } from "./lib/settings"
 import { Queue, StatusFilter, Tab, TabGroup } from "./lib/types"
-import { cleanVideoTitle } from "./lib/utils"
+import { cleanVideoTitle, computeDragShift } from "./lib/utils"
 
 function SidePanel() {
   const [view, setView] = useState<"queues" | "settings">("queues")
@@ -50,10 +50,12 @@ function SidePanel() {
   const [newQueueName, setNewQueueName] = useState("")
 
   const [draggedTab, setDraggedTab] = useState<Tab | null>(null)
+  const [draggedTabHeight, setDraggedTabHeight] = useState(0)
   const [dragOverTabId, setDragOverTabId] = useState<number | null>(null)
   const [dragPosition, setDragPosition] = useState<"before" | "after">("after")
 
   const [draggedQueueId, setDraggedQueueId] = useState<number | null>(null)
+  const [draggedQueueHeight, setDraggedQueueHeight] = useState(0)
   const [dragOverQueueId, setDragOverQueueId] = useState<number | null>(null)
   const [queueDragPosition, setQueueDragPosition] = useState<
     "before" | "after"
@@ -81,6 +83,7 @@ function SidePanel() {
     collapsedGroupIds,
     setCollapsedGroupIds,
     tabMemoryMap,
+    pageImageMap,
     playbackStateMap,
     fetchTabDetails,
     setTabPlaying,
@@ -559,7 +562,12 @@ function SidePanel() {
 
   // --- Drag & Drop (Queues & Tabs) ---
   const handleQueueDragStart = (e: React.DragEvent, queue: Queue) => {
+    const section = (e.currentTarget as HTMLElement).closest("section")
+    const height =
+      section?.getBoundingClientRect().height ||
+      e.currentTarget.getBoundingClientRect().height
     setDraggedQueueId(queue.group.id)
+    setDraggedQueueHeight(height + 4)
     setDraggedTab(null)
     e.dataTransfer.effectAllowed = "move"
     e.dataTransfer.setData("application/x-ytq-queue", String(queue.group.id))
@@ -615,6 +623,7 @@ function SidePanel() {
 
   const handleDragStart = (e: React.DragEvent, tab: Tab) => {
     setDraggedTab(tab)
+    setDraggedTabHeight(e.currentTarget.getBoundingClientRect().height)
     setDraggedQueueId(null)
     e.dataTransfer.effectAllowed = "move"
     e.dataTransfer.setData("application/x-ytq-tab", String(tab.id))
@@ -752,6 +761,16 @@ function SidePanel() {
     showToast("Copied URL")
   }
 
+  const getQueueShiftPx = (queueIdx: number): number =>
+    computeDragShift(
+      filteredQueues.map((q) => q.group.id),
+      queueIdx,
+      draggedQueueId,
+      dragOverQueueId,
+      queueDragPosition,
+      draggedQueueHeight || 38
+    )
+
   const ramMb = loadedTabs * 240
   const isDraggingTab = draggedTab !== null
   const isDraggingGroupedTab =
@@ -830,7 +849,7 @@ function SidePanel() {
                 </div>
               )}
 
-            {filteredQueues.map((queue) => (
+            {filteredQueues.map((queue, queueIdx) => (
               <QueueItem
                 key={queue.group.id}
                 queue={queue}
@@ -838,12 +857,13 @@ function SidePanel() {
                 editingGroupId={editingGroupId}
                 editTitle={editTitle}
                 activeTabId={activeTabId}
+                draggedTabId={draggedTab?.id ?? null}
+                draggedTabHeight={draggedTabHeight}
                 dragOverTabId={dragOverTabId}
                 dragPosition={dragPosition}
                 isDraggingTab={isDraggingTab}
                 draggedQueueId={draggedQueueId}
-                dragOverQueueId={dragOverQueueId}
-                queueDragPosition={queueDragPosition}
+                queueShiftPx={getQueueShiftPx(queueIdx)}
                 isCollapsed={
                   hasActiveFilter ? false : collapsedGroupIds.has(queue.group.id)
                 }
@@ -853,6 +873,7 @@ function SidePanel() {
                 tabViewMode={settings.tabViewMode}
                 searchQuery={searchQuery}
                 tabMemoryMap={tabMemoryMap}
+                pageImageMap={pageImageMap}
                 playbackStateMap={playbackStateMap}
                 fetchTabMemory={fetchTabDetails}
                 closeButtonBehavior={settings.closeButtonBehavior}
@@ -909,9 +930,12 @@ function SidePanel() {
               showAudioIndicator={settings.showAudioIndicator}
               closeButtonBehavior={settings.closeButtonBehavior}
               activeTabId={activeTabId}
+              draggedTabId={draggedTab?.id ?? null}
+              draggedTabHeight={draggedTabHeight}
               dragOverTabId={dragOverTabId}
               dragPosition={dragPosition}
               tabMemoryMap={tabMemoryMap}
+              pageImageMap={pageImageMap}
               playbackStateMap={playbackStateMap}
               fetchTabMemory={fetchTabDetails}
               onDropToUngroup={handleDropToUngroup}

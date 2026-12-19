@@ -2,7 +2,7 @@ import React, { useState } from "react"
 
 import { CloseButtonBehavior, TabViewMode } from "../lib/settings"
 import { Tab } from "../lib/types"
-import { cn } from "../lib/utils"
+import { cn, computeDragShift } from "../lib/utils"
 import { TabItem } from "./TabItem"
 
 interface UngroupedTabsSectionProps {
@@ -14,9 +14,12 @@ interface UngroupedTabsSectionProps {
   showAudioIndicator: boolean
   closeButtonBehavior: CloseButtonBehavior
   activeTabId: number | null
+  draggedTabId: number | null
+  draggedTabHeight: number
   dragOverTabId: number | null
   dragPosition: "before" | "after"
   tabMemoryMap: Record<number, number>
+  pageImageMap: Record<number, string>
   playbackStateMap: Record<number, boolean>
   fetchTabMemory: (tabId: number) => void
   onDropToUngroup: () => void
@@ -42,9 +45,12 @@ export function UngroupedTabsSection({
   showAudioIndicator,
   closeButtonBehavior,
   activeTabId,
+  draggedTabId,
+  draggedTabHeight,
   dragOverTabId,
   dragPosition,
   tabMemoryMap,
+  pageImageMap,
   playbackStateMap,
   fetchTabMemory,
   onDropToUngroup,
@@ -64,9 +70,13 @@ export function UngroupedTabsSection({
 
   if (tabs.length === 0 && !isDraggingGroupedTab) return null
 
+  const gapPx = tabViewMode === "detailed" ? 4 : 2
+  const shiftStep =
+    (draggedTabHeight || (tabViewMode === "detailed" ? 44 : 30)) + gapPx
+
   return (
     <section
-      aria-label="Ungrouped YouTube tabs"
+      aria-label="Standalone YouTube tabs"
       onDragOver={(e) => {
         if (isDraggingGroupedTab) {
           e.preventDefault()
@@ -86,15 +96,6 @@ export function UngroupedTabsSection({
         hasQueues ? "pt-2 mt-1 border-t border-border/60" : "pt-1.5",
         isOverZone && "bg-surface-hover/60 ring-1 ring-ring"
       )}>
-      {(hasQueues || isDraggingGroupedTab) && (
-        <div className="px-2 pb-1 flex items-center justify-between text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground select-none">
-          <span>Ungrouped</span>
-          {tabs.length > 0 && (
-            <span className="tabular-nums font-medium">{tabs.length}</span>
-          )}
-        </div>
-      )}
-
       {tabs.length > 0 ? (
         <div
           role="list"
@@ -102,21 +103,28 @@ export function UngroupedTabsSection({
             "space-y-0.5 min-w-0",
             tabViewMode === "detailed" && "space-y-1"
           )}>
-          {tabs.map((tab) => (
+          {tabs.map((tab, idx) => (
             <TabItem
               key={tab.id}
               tab={tab}
-              groupColorHex="#9aa0a6"
               tabViewMode={tabViewMode}
               showAudioIndicator={showAudioIndicator}
               closeButtonBehavior={closeButtonBehavior}
               realMemoryMb={tabMemoryMap[tab.id!]}
+              pageImageUrl={pageImageMap[tab.id!]}
               isPlayingOverride={playbackStateMap[tab.id!]}
               searchQuery={searchQuery}
+              shiftPx={computeDragShift(
+                tabs.map((t) => t.id),
+                idx,
+                draggedTabId,
+                dragOverTabId,
+                dragPosition,
+                shiftStep
+              )}
+              isBeingDragged={draggedTabId === tab.id}
               onHoverTab={() => fetchTabMemory(tab.id!)}
               activeTabId={activeTabId}
-              dragOverTabId={dragOverTabId}
-              dragPosition={dragPosition}
               handleDragStart={handleDragStart}
               handleDragOver={handleDragOver}
               handleDragLeave={handleDragLeave}

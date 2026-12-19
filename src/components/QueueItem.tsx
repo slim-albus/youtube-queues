@@ -5,7 +5,6 @@ import {
   Bookmark,
   BookmarkPlus,
   Moon,
-  MoreHorizontal,
   Pencil,
   Play,
   Trash2,
@@ -15,7 +14,7 @@ import {
 
 import { CloseButtonBehavior, TabViewMode } from "../lib/settings"
 import { Queue, Tab, TabGroup } from "../lib/types"
-import { cn, getGroupPalette } from "../lib/utils"
+import { computeDragShift, cn, getGroupPalette } from "../lib/utils"
 import { HighlightText } from "./HighlightText"
 import { TabItem } from "./TabItem"
 
@@ -39,12 +38,13 @@ interface QueueItemProps {
   editingGroupId: number | null
   editTitle: string
   activeTabId: number | null
+  draggedTabId: number | null
+  draggedTabHeight: number
   dragOverTabId: number | null
   dragPosition: "before" | "after"
   isDraggingTab: boolean
   draggedQueueId: number | null
-  dragOverQueueId: number | null
-  queueDragPosition: "before" | "after"
+  queueShiftPx?: number
   isCollapsed: boolean
   stickyHeaders: boolean
   showAudioIndicator: boolean
@@ -53,6 +53,7 @@ interface QueueItemProps {
   searchQuery?: string
   closeButtonBehavior: CloseButtonBehavior
   tabMemoryMap: Record<number, number>
+  pageImageMap: Record<number, string>
   playbackStateMap: Record<number, boolean>
   fetchTabMemory: (tabId: number) => void
   setEditTitle: (val: string) => void
@@ -94,12 +95,13 @@ export function QueueItem({
   editingGroupId,
   editTitle,
   activeTabId,
+  draggedTabId,
+  draggedTabHeight,
   dragOverTabId,
   dragPosition,
   isDraggingTab,
   draggedQueueId,
-  dragOverQueueId,
-  queueDragPosition,
+  queueShiftPx = 0,
   isCollapsed,
   stickyHeaders,
   showAudioIndicator,
@@ -108,6 +110,7 @@ export function QueueItem({
   searchQuery = "",
   closeButtonBehavior,
   tabMemoryMap,
+  pageImageMap,
   playbackStateMap,
   fetchTabMemory,
   setEditTitle,
@@ -144,7 +147,6 @@ export function QueueItem({
 }: QueueItemProps) {
   const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null)
   const [tabOverHeader, setTabOverHeader] = useState(false)
-  const menuBtnRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
 
   const palette = getGroupPalette(queue.group.color, isDark)
@@ -155,19 +157,11 @@ export function QueueItem({
   const isEditing = editingGroupId === queue.group.id
   const menuOpen = menuPos !== null
   const isQueueBeingDragged = draggedQueueId === queue.group.id
-  const isQueueDropTarget =
-    dragOverQueueId === queue.group.id && draggedQueueId !== queue.group.id
 
   useEffect(() => {
     if (!menuOpen) return
     const handleOutside = (e: MouseEvent) => {
-      const target = e.target as Node
-      if (
-        menuRef.current &&
-        !menuRef.current.contains(target) &&
-        menuBtnRef.current &&
-        !menuBtnRef.current.contains(target)
-      ) {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
         setMenuPos(null)
       }
     }
@@ -193,19 +187,11 @@ export function QueueItem({
     const fitsBelow = clientY + menuHeight <= window.innerHeight - 8
     const y = fitsBelow
       ? clientY
-      : Math.max(8, Math.min(clientY - menuHeight, window.innerHeight - menuHeight - 8))
+      : Math.max(
+          8,
+          Math.min(clientY - menuHeight, window.innerHeight - menuHeight - 8)
+        )
     setMenuPos({ x, y })
-  }
-
-  const openOverflowMenu = (e: React.MouseEvent) => {
-    e.stopPropagation()
-    if (menuOpen) {
-      setMenuPos(null)
-      return
-    }
-    const rect = menuBtnRef.current?.getBoundingClientRect()
-    if (!rect) return
-    openMenuAt(rect.right - 196, rect.bottom + 4)
   }
 
   const handleHeaderContextMenu = (e: React.MouseEvent) => {
@@ -221,22 +207,23 @@ export function QueueItem({
       }
     : undefined
 
+  const gapPx = tabViewMode === "detailed" ? 4 : 2
+  const shiftStep = (draggedTabHeight || (tabViewMode === "detailed" ? 44 : 30)) + gapPx
+
   return (
     <section
       data-queue-id={queue.group.id}
       aria-label={`${queue.group.title || "Unnamed"} queue`}
+      style={
+        queueShiftPx !== 0
+          ? { transform: `translateY(${queueShiftPx}px)` }
+          : undefined
+      }
       className={cn(
-        "relative min-w-0 scroll-mt-2 transition-opacity motion-reduce:transition-none",
-        isQueueBeingDragged && "opacity-45"
+        "relative min-w-0 scroll-mt-2 transition-transform duration-150 ease-out motion-reduce:transition-none",
+        isQueueBeingDragged && "opacity-40 scale-[0.99]"
       )}>
-      {isQueueDropTarget && queueDragPosition === "before" && (
-        <div
-          className="absolute top-0 left-1 right-1 h-0.5 rounded-full z-30"
-          style={{ backgroundColor: palette.line }}
-        />
-      )}
-
-      {/* Opaque sticky wrapper flush with header (tight gap between pills, zero peeking) */}
+      {/* Opaque sticky pill wrapper — clean text & count only; right-click for actions */}
       <div
         className={cn(
           stickyHeaders
@@ -287,13 +274,13 @@ export function QueueItem({
             }
           }}
           className={cn(
-            "px-2.5 py-1.5 rounded-lg flex items-center justify-between gap-2 cursor-pointer transition-all motion-reduce:transition-none group/header select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring min-w-0",
+            "px-2.5 py-1.5 rounded-lg flex items-center justify-between gap-2 cursor-pointer transition-all motion-reduce:transition-none select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring min-w-0",
             showQueueColorTint
               ? "hover:brightness-95 active:brightness-90"
               : "bg-surface-active text-foreground hover:bg-surface-hover",
             tabOverHeader && "ring-2 ring-ring"
           )}>
-          {/* Left: Title (no color dot in uncolored pill mode) */}
+          {/* Left: Title */}
           <div className="flex items-center gap-2 flex-1 min-w-0">
             {isEditing ? (
               <input
@@ -327,8 +314,8 @@ export function QueueItem({
             )}
           </div>
 
-          {/* Right: Audio badge + Count + Hover Actions */}
-          <div className="flex items-center shrink-0 gap-1">
+          {/* Right: Audio badge (when playing/muted) + Tab count */}
+          <div className="flex items-center shrink-0 gap-1.5">
             {showAudioIndicator && audioTabs.length > 0 && (
               <button
                 type="button"
@@ -351,58 +338,19 @@ export function QueueItem({
               className="text-[11px] font-semibold tabular-nums opacity-75 min-w-[1.1rem] text-right"
               title={
                 loadedCount > 0
-                  ? `${queue.tabs.length} total (${loadedCount} active)`
-                  : `${queue.tabs.length} total (all asleep)`
+                  ? `${queue.tabs.length} total (${loadedCount} active) • Right-click for queue menu`
+                  : `${queue.tabs.length} total (all asleep) • Right-click for queue menu`
               }>
               {queue.tabs.length}
             </span>
-
-            <div
-              className={cn(
-                "flex items-center overflow-hidden transition-all duration-150 motion-reduce:transition-none",
-                menuOpen
-                  ? "w-12 opacity-100"
-                  : "w-0 opacity-0 pointer-events-none group-hover/header:w-12 group-hover/header:opacity-100 group-hover/header:pointer-events-auto group-focus-within/header:w-12 group-focus-within/header:opacity-100 group-focus-within/header:pointer-events-auto"
-              )}>
-              <button
-                ref={menuBtnRef}
-                type="button"
-                onClick={openOverflowMenu}
-                aria-label={`More actions for ${queue.group.title || "Unnamed"}`}
-                aria-expanded={menuOpen}
-                className={cn(
-                  "p-1 rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  showQueueColorTint
-                    ? "hover:bg-black/15"
-                    : "hover:bg-background/50"
-                )}
-                title="Queue actions">
-                <MoreHorizontal size={14} strokeWidth={2} aria-hidden="true" />
-              </button>
-
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  deleteQueue(queue)
-                }}
-                aria-label={`Delete queue ${queue.group.title || "Unnamed"}`}
-                className={cn(
-                  "p-1 rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  showQueueColorTint
-                    ? "hover:bg-black/15"
-                    : "hover:bg-background/50 hover:text-destructive"
-                )}
-                title="Delete queue">
-                <Trash2 size={13} strokeWidth={1.85} aria-hidden="true" />
-              </button>
-            </div>
           </div>
         </div>
       </div>
 
       {/* Expanded tab list with smooth collapse transition & continuous vertical connector line */}
-      <div className="ytq-collapse" data-collapsed={isCollapsed ? "true" : "false"}>
+      <div
+        className="ytq-collapse"
+        data-collapsed={isCollapsed ? "true" : "false"}>
         <div>
           <div className="relative pl-3 pt-0.5 pb-1 min-w-0">
             <span
@@ -417,21 +365,28 @@ export function QueueItem({
                 "space-y-0.5 min-w-0",
                 tabViewMode === "detailed" && "space-y-1"
               )}>
-              {queue.tabs.map((tab) => (
+              {queue.tabs.map((tab, idx) => (
                 <TabItem
                   key={tab.id}
                   tab={tab}
-                  groupColorHex={palette.line}
                   tabViewMode={tabViewMode}
                   showAudioIndicator={showAudioIndicator}
                   closeButtonBehavior={closeButtonBehavior}
                   realMemoryMb={tabMemoryMap[tab.id!]}
+                  pageImageUrl={pageImageMap[tab.id!]}
                   isPlayingOverride={playbackStateMap[tab.id!]}
                   searchQuery={searchQuery}
+                  shiftPx={computeDragShift(
+                    queue.tabs.map((t) => t.id),
+                    idx,
+                    draggedTabId,
+                    dragOverTabId,
+                    dragPosition,
+                    shiftStep
+                  )}
+                  isBeingDragged={draggedTabId === tab.id}
                   onHoverTab={() => fetchTabMemory(tab.id!)}
                   activeTabId={activeTabId}
-                  dragOverTabId={dragOverTabId}
-                  dragPosition={dragPosition}
                   handleDragStart={handleDragStart}
                   handleDragOver={handleDragOver}
                   handleDragLeave={handleDragLeave}
@@ -451,14 +406,7 @@ export function QueueItem({
         </div>
       </div>
 
-      {isQueueDropTarget && queueDragPosition === "after" && (
-        <div
-          className="absolute -bottom-0.5 left-1 right-1 h-0.5 rounded-full z-30"
-          style={{ backgroundColor: palette.line }}
-        />
-      )}
-
-      {/* Portal queue actions menu (right-click OR ... button) */}
+      {/* Portal queue actions menu (right-click on pill) */}
       {menuOpen &&
         menuPos &&
         createPortal(
@@ -555,7 +503,6 @@ export function QueueItem({
               <span>Rename queue</span>
             </button>
 
-            {/* Inline color swatch picker */}
             <div className="my-1.5 mx-1 border-t border-border/80" />
             <div className="px-2 pb-1.5">
               <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">
