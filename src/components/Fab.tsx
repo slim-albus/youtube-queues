@@ -67,7 +67,7 @@ export function Fab({
             type="text"
             aria-label="New queue name"
             className="flex-1 min-w-0 bg-input text-[12.5px] outline-none px-2.5 py-1.5 text-foreground placeholder:text-muted-foreground rounded-lg border border-border focus:border-foreground/40 transition-colors"
-            placeholder="Queue name..."
+            placeholder="Queue name or playlist URL..."
             value={newQueueName}
             onChange={(e) => setNewQueueName(e.target.value)}
             onKeyDown={(e) => {

@@ -1,5 +1,6 @@
 import type { PlasmoCSConfig } from "plasmo"
 
+import { extractPlaylistFromDocument } from "../lib/playlist"
 import { AppSettings, defaultSettings } from "../lib/settings"
 import { extractVideoId } from "../lib/utils"
 
@@ -78,6 +79,11 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
 
   if (request.action === "getPageImage") {
     sendResponse({ imageUrl: getPageAvatarOrImage() })
+    return true
+  }
+
+  if (request.action === "getPlaylistVideos") {
+    sendResponse({ playlist: extractPlaylistFromDocument(document) })
     return true
   }
 

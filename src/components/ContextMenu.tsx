@@ -8,10 +8,12 @@ import {
   FolderInput,
   FolderMinus,
   FolderPlus,
+  ListPlus,
   Moon,
   Trash2
 } from "lucide-react"
 
+import { extractPlaylistId } from "../lib/playlist"
 import { Queue, Tab } from "../lib/types"
 import { getGroupPalette } from "../lib/utils"
 
@@ -26,6 +28,7 @@ interface ContextMenuProps {
   onMoveToNewQueue: (tab: Tab) => void
   onRemoveFromQueue: (tab: Tab) => void
   onDuplicateTab: (tab: Tab) => void
+  onOpenPlaylistAsQueue: (tab: Tab) => void
   onBookmarkTab: (tab: Tab) => void
   onBookmarkQueue: (queue: Queue) => void
   onArchiveQueue: (queue: Queue) => void
@@ -46,6 +49,7 @@ export function ContextMenu({
   onMoveToNewQueue,
   onRemoveFromQueue,
   onDuplicateTab,
+  onOpenPlaylistAsQueue,
   onBookmarkTab,
   onBookmarkQueue,
   onArchiveQueue,
@@ -92,6 +96,7 @@ export function ContextMenu({
   }, [onClose, submenuOpen])
 
   const isGrouped = tab.groupId !== chrome.tabGroups?.TAB_GROUP_ID_NONE
+  const hasPlaylist = Boolean(extractPlaylistId(tab.url || tab.pendingUrl))
   const otherQueues = queues.filter((q) => q.group.id !== tab.groupId)
   const currentQueue = queues.find((q) => q.group.id === tab.groupId)
 
@@ -222,6 +227,25 @@ export function ContextMenu({
 
       {/* Tab & Bookmark Actions */}
       <div className="pb-1 mb-1 border-b border-border/80 space-y-0.5">
+        {hasPlaylist && (
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              onOpenPlaylistAsQueue(tab)
+              onClose()
+            }}
+            className={itemClass}>
+            <ListPlus
+              size={14}
+              strokeWidth={1.75}
+              className="text-muted-foreground shrink-0"
+              aria-hidden="true"
+            />
+            <span>Open playlist as queue</span>
+          </button>
+        )}
+
         <button
           type="button"
           role="menuitem"

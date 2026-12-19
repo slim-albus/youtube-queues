@@ -15,6 +15,7 @@ import { useQueuesData } from "./hooks/useQueuesData"
 import { useTheme } from "./hooks/useTheme"
 import { useToast } from "./hooks/useToast"
 import { bookmarkQueue, bookmarkTab } from "./lib/bookmarks"
+import { extractPlaylistId } from "./lib/playlist"
 import {
   deleteSavedQueue,
   exportQueueAsMarkdown,
@@ -396,8 +397,26 @@ function SidePanel() {
   }
 
   const submitNewQueue = async () => {
-    if (!newQueueName.trim()) {
+    const raw = newQueueName.trim()
+    if (!raw) {
       setIsCreatingQueue(false)
+      return
+    }
+    const listId = extractPlaylistId(raw)
+    if (listId) {
+      setIsCreatingQueue(false)
+      setNewQueueName("")
+      showToast("Loading playlist...")
+      const res = await chrome.runtime.sendMessage({
+        action: "openPlaylistAsQueue",
+        listId
+      })
+      showToast(
+        res?.success
+          ? `Opened ${res.count} videos in "${res.title}"`
+          : "Couldn't load playlist"
+      )
+      loadData()
       return
     }
     const newTab = await chrome.tabs.create({
@@ -406,7 +425,7 @@ function SidePanel() {
     })
     const groupId = await chrome.tabs.group({ tabIds: newTab.id! })
     await chrome.tabGroups.update(groupId, {
-      title: newQueueName.trim(),
+      title: raw,
       color: "red",
       collapsed: settings.keepBrowserGroupsCollapsed
     })
@@ -737,6 +756,22 @@ function SidePanel() {
     loadData()
   }
 
+  const handleOpenPlaylistAsQueue = async (tab: Tab) => {
+    const listId = extractPlaylistId(tab.url || tab.pendingUrl)
+    showToast("Loading playlist...")
+    const res = await chrome.runtime.sendMessage({
+      action: "openPlaylistAsQueue",
+      listId,
+      sourceTabId: tab.discarded ? undefined : tab.id
+    })
+    showToast(
+      res?.success
+        ? `Opened ${res.count} videos in "${res.title}"`
+        : "Couldn't load playlist"
+    )
+    loadData()
+  }
+
   const handleDuplicateTab = async (tab: Tab) => {
     if (!tab.id) return
     await chrome.runtime.sendMessage({
@@ -1003,6 +1038,7 @@ function SidePanel() {
           onMoveToNewQueue={handleMoveToNewQueue}
           onRemoveFromQueue={handleRemoveFromQueue}
           onDuplicateTab={handleDuplicateTab}
+          onOpenPlaylistAsQueue={handleOpenPlaylistAsQueue}
           onBookmarkTab={handleBookmarkTab}
           onBookmarkQueue={handleBookmarkQueue}
           onArchiveQueue={archiveQueue}

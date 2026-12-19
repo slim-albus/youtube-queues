@@ -1,3 +1,8 @@
+import {
+  extractPlaylistId,
+  fetchPlaylistVideos,
+  PlaylistData
+} from "./lib/playlist"
 import { AppSettings, defaultSettings } from "./lib/settings"
 import { extractVideoId, isYoutubeUrl } from "./lib/utils"
 
@@ -453,6 +458,12 @@ async function refreshContextMenus(): Promise<void> {
       title: "Create New Queue",
       contexts: ["link"]
     })
+    chrome.contextMenus.create({
+      id: "queue-playlist",
+      parentId: "youtube-queues-root",
+      title: "Open Playlist as Queue",
+      contexts: ["link"]
+    })
 
     chrome.tabs.query({ url: "*://*.youtube.com/*" }, (tabs) => {
       const noneGroupId = chrome.tabGroups?.TAB_GROUP_ID_NONE ?? -1
@@ -480,11 +491,83 @@ if (chrome.tabGroups) {
   chrome.tabGroups.onRemoved?.addListener(() => refreshContextMenus())
 }
 
+async function openPlaylistIntoQueue(options: {
+  listId?: string | null
+  sourceTabId?: number
+  fallbackTitle?: string
+}): Promise<{ success: boolean; count: number; title: string }> {
+  const settings = await getCachedSettings()
+  let playlist: PlaylistData | null = null
+
+  if (options.sourceTabId) {
+    try {
+      const res = await chrome.tabs.sendMessage(options.sourceTabId, {
+        action: "getPlaylistVideos"
+      })
+      if (res?.playlist?.items?.length) {
+        playlist = res.playlist as PlaylistData
+      }
+    } catch {
+      // Fall back to direct fetch when tab is sleeping or missing content script
+    }
+  }
+
+  if (!playlist && options.listId) {
+    playlist = await fetchPlaylistVideos(options.listId)
+  }
+
+  if (!playlist || playlist.items.length === 0) {
+    return { success: false, count: 0, title: "" }
+  }
+
+  const createdIds: number[] = []
+  for (const item of playlist.items) {
+    inFlightVideoIds.add(item.videoId)
+    try {
+      const newTab = await chrome.tabs.create({
+        url: item.url,
+        active: false
+      })
+      if (newTab.id) {
+        managedCreations.add(newTab.id)
+        allowedDuplicateTabIds.set(newTab.id, item.videoId)
+        indexTabVideo(newTab.id, item.url)
+        if (settings.autoUnload) schedulePendingDiscard(newTab.id)
+        createdIds.push(newTab.id)
+      }
+    } catch {
+      // Skip tab creation errors
+    } finally {
+      inFlightVideoIds.delete(item.videoId)
+    }
+  }
+
+  const title = playlist.title || options.fallbackTitle || "YouTube Playlist"
+  if (createdIds.length > 0) {
+    const groupId = await chrome.tabs.group({ tabIds: createdIds })
+    await chrome.tabGroups.update(groupId, {
+      title,
+      color: "red",
+      collapsed: settings.keepBrowserGroupsCollapsed
+    })
+  }
+
+  return { success: createdIds.length > 0, count: createdIds.length, title }
+}
+
 chrome.contextMenus.onClicked.addListener(async (info) => {
   if (
     !info.linkUrl ||
     (!info.linkUrl.includes("youtube.com") && !info.linkUrl.includes("youtu.be"))
   ) {
+    return
+  }
+
+  if (info.menuItemId === "queue-playlist") {
+    const listId = extractPlaylistId(info.linkUrl)
+    if (listId) {
+      await openPlaylistIntoQueue({ listId })
+    }
     return
   }
 
@@ -797,6 +880,19 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       } catch {
         sendResponse({ success: false })
       }
+    })()
+    return true
+  }
+
+  // Open a YouTube playlist or sidebar playlist as a new tab queue
+  if (request.action === "openPlaylistAsQueue") {
+    ;(async () => {
+      const result = await openPlaylistIntoQueue({
+        listId: request.listId,
+        sourceTabId: request.sourceTabId,
+        fallbackTitle: request.title
+      })
+      sendResponse(result)
     })()
     return true
   }
