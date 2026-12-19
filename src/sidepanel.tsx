@@ -327,6 +327,67 @@ function SidePanel() {
     showToast(`Closed "${queue.group.title || "Unnamed"}"`)
   }
 
+  const changeQueueColor = async (
+    queue: Queue,
+    color: chrome.tabGroups.ColorEnum
+  ) => {
+    await chrome.tabGroups.update(queue.group.id, { color }).catch(() => {})
+    loadData()
+  }
+
+  const allCollapsed =
+    queues.length > 0 && queues.every((q) => collapsedGroupIds.has(q.group.id))
+
+  const handleToggleCollapseAll = async () => {
+    const shouldCollapse = !allCollapsed
+    setCollapsedGroupIds(
+      shouldCollapse ? new Set(queues.map((q) => q.group.id)) : new Set()
+    )
+    if (!settings.keepBrowserGroupsCollapsed && settings.openBrowserGroupOnExpand) {
+      await Promise.all(
+        queues.map((q) =>
+          chrome.tabGroups
+            .update(q.group.id, { collapsed: shouldCollapse })
+            .catch(() => {})
+        )
+      )
+    }
+    showToast(shouldCollapse ? "Collapsed all queues" : "Expanded all queues")
+  }
+
+  const handleToggleViewMode = () => {
+    const next = settings.tabViewMode === "detailed" ? "compact" : "detailed"
+    handleSettingsChange({ tabViewMode: next })
+    showToast(next === "detailed" ? "Thumbnail view" : "Compact view")
+  }
+
+  const handleJumpToCurrentQueue = () => {
+    if (!activeTabId) {
+      showToast("No active tab")
+      return
+    }
+    const targetQueue = queues.find((q) =>
+      q.tabs.some((t) => t.id === activeTabId)
+    )
+    if (!targetQueue) {
+      showToast("Active tab is not in a queue")
+      return
+    }
+    if (collapsedGroupIds.has(targetQueue.group.id)) {
+      setCollapsedGroupIds((prev) => {
+        const next = new Set(prev)
+        next.delete(targetQueue.group.id)
+        return next
+      })
+    }
+    requestAnimationFrame(() => {
+      const el = scrollContainerRef.current?.querySelector(
+        `[data-queue-id="${targetQueue.group.id}"]`
+      )
+      el?.scrollIntoView({ behavior: "smooth", block: "start" })
+    })
+  }
+
   const submitNewQueue = async () => {
     if (!newQueueName.trim()) {
       setIsCreatingQueue(false)
@@ -704,6 +765,12 @@ function SidePanel() {
         savedFlash={savedFlash}
         onBackFromSettings={() => setView("queues")}
         onOpenSettings={() => setView("settings")}
+        hasQueues={queues.length > 0}
+        allCollapsed={allCollapsed}
+        tabViewMode={settings.tabViewMode}
+        onJumpToCurrentQueue={handleJumpToCurrentQueue}
+        onToggleViewMode={handleToggleViewMode}
+        onToggleCollapseAll={handleToggleCollapseAll}
         searchOpen={searchOpen}
         setSearchOpen={setSearchOpen}
         searchQuery={searchQuery}
@@ -795,6 +862,8 @@ function SidePanel() {
                 sleepQueue={sleepQueue}
                 toggleQueueMute={toggleQueueMute}
                 sortQueue={sortQueue}
+                changeQueueColor={changeQueueColor}
+                bookmarkWholeQueue={handleBookmarkQueue}
                 archiveQueue={archiveQueue}
                 deleteQueue={deleteQueue}
                 handleQueueDragStart={handleQueueDragStart}

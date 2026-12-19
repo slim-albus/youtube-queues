@@ -3,6 +3,7 @@ import { createPortal } from "react-dom"
 import {
   ArrowUpDown,
   Bookmark,
+  BookmarkPlus,
   Moon,
   MoreHorizontal,
   Pencil,
@@ -18,6 +19,18 @@ import { cn, getGroupPalette } from "../lib/utils"
 import { TabItem } from "./TabItem"
 
 export type QueueSortMode = "title" | "active_first" | "asleep_first" | "reverse"
+
+const GROUP_COLORS: chrome.tabGroups.ColorEnum[] = [
+  "grey",
+  "blue",
+  "red",
+  "yellow",
+  "green",
+  "pink",
+  "purple",
+  "cyan",
+  "orange"
+]
 
 interface QueueItemProps {
   queue: Queue
@@ -49,6 +62,8 @@ interface QueueItemProps {
   sleepQueue: (queue: Queue) => void
   toggleQueueMute: (queue: Queue) => void
   sortQueue: (queue: Queue, mode: QueueSortMode) => void
+  changeQueueColor: (queue: Queue, color: chrome.tabGroups.ColorEnum) => void
+  bookmarkWholeQueue: (queue: Queue) => void
   archiveQueue: (queue: Queue) => void
   deleteQueue: (queue: Queue) => void
   handleQueueDragStart: (e: React.DragEvent, queue: Queue) => void
@@ -101,6 +116,8 @@ export function QueueItem({
   sleepQueue,
   toggleQueueMute,
   sortQueue,
+  changeQueueColor,
+  bookmarkWholeQueue,
   archiveQueue,
   deleteQueue,
   handleQueueDragStart,
@@ -166,6 +183,17 @@ export function QueueItem({
     }
   }, [menuOpen])
 
+  const openMenuAt = (clientX: number, clientY: number) => {
+    const menuWidth = 196
+    const menuHeight = loadedCount > 0 ? 355 : 325
+    const x = Math.max(8, Math.min(clientX, window.innerWidth - menuWidth - 8))
+    const fitsBelow = clientY + menuHeight <= window.innerHeight - 8
+    const y = fitsBelow
+      ? clientY
+      : Math.max(8, Math.min(clientY - menuHeight, window.innerHeight - menuHeight - 8))
+    setMenuPos({ x, y })
+  }
+
   const openOverflowMenu = (e: React.MouseEvent) => {
     e.stopPropagation()
     if (menuOpen) {
@@ -174,17 +202,13 @@ export function QueueItem({
     }
     const rect = menuBtnRef.current?.getBoundingClientRect()
     if (!rect) return
-    const menuWidth = 176
-    const menuHeight = loadedCount > 0 ? 256 : 226
-    const x = Math.max(
-      8,
-      Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8)
-    )
-    const fitsBelow = rect.bottom + 4 + menuHeight <= window.innerHeight - 8
-    const y = fitsBelow
-      ? rect.bottom + 4
-      : Math.max(8, rect.top - menuHeight - 4)
-    setMenuPos({ x, y })
+    openMenuAt(rect.right - 196, rect.bottom + 4)
+  }
+
+  const handleHeaderContextMenu = (e: React.MouseEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+    openMenuAt(e.clientX, e.clientY)
   }
 
   const pillStyle = showQueueColorTint
@@ -196,9 +220,10 @@ export function QueueItem({
 
   return (
     <section
+      data-queue-id={queue.group.id}
       aria-label={`${queue.group.title || "Unnamed"} queue`}
       className={cn(
-        "relative min-w-0 transition-opacity motion-reduce:transition-none",
+        "relative min-w-0 scroll-mt-2 transition-opacity motion-reduce:transition-none",
         isQueueBeingDragged && "opacity-45"
       )}>
       {isQueueDropTarget && queueDragPosition === "before" && (
@@ -250,6 +275,7 @@ export function QueueItem({
           onClick={() => {
             if (!isEditing) toggleCollapse(queue)
           }}
+          onContextMenu={handleHeaderContextMenu}
           onKeyDown={(e) => {
             if (isEditing) return
             if (e.key === "Enter" || e.key === " ") {
@@ -264,19 +290,8 @@ export function QueueItem({
               : "bg-surface-active text-foreground hover:bg-surface-hover",
             tabOverHeader && "ring-2 ring-ring"
           )}>
-          {/* Left: Title */}
+          {/* Left: Title (no color dot in uncolored pill mode) */}
           <div className="flex items-center gap-2 flex-1 min-w-0">
-            {!showQueueColorTint && (
-              <span
-                aria-hidden="true"
-                style={{ backgroundColor: palette.line }}
-                className={cn(
-                  "w-2 h-2 rounded-full shrink-0 transition-opacity",
-                  isCollapsed ? "opacity-60" : "opacity-100"
-                )}
-              />
-            )}
-
             {isEditing ? (
               <input
                 autoFocus
@@ -375,7 +390,7 @@ export function QueueItem({
         </div>
       </div>
 
-      {/* Expanded tab list with continuous vertical connector line matching Chrome Vertical Tabs */}
+      {/* Expanded tab list with continuous vertical connector line */}
       {!isCollapsed && (
         <div className="relative pl-3 pt-0.5 pb-1 min-w-0">
           <span
@@ -424,12 +439,12 @@ export function QueueItem({
 
       {isQueueDropTarget && queueDragPosition === "after" && (
         <div
-          className="absolute -bottom-1 left-1 right-1 h-0.5 rounded-full z-30"
+          className="absolute -bottom-0.5 left-1 right-1 h-0.5 rounded-full z-30"
           style={{ backgroundColor: palette.line }}
         />
       )}
 
-      {/* Portal overflow menu */}
+      {/* Portal queue actions menu (right-click OR ... button) */}
       {menuOpen &&
         menuPos &&
         createPortal(
@@ -438,7 +453,7 @@ export function QueueItem({
             role="menu"
             style={{ left: `${menuPos.x}px`, top: `${menuPos.y}px` }}
             onClick={(e) => e.stopPropagation()}
-            className="fixed z-[100] w-44 bg-popover text-popover-foreground border border-border rounded-xl shadow-2xl p-1 text-xs select-none">
+            className="fixed z-[100] w-[196px] bg-popover text-popover-foreground border border-border rounded-xl shadow-2xl p-1.5 text-xs select-none">
             <button
               type="button"
               role="menuitem"
@@ -480,6 +495,23 @@ export function QueueItem({
               role="menuitem"
               onClick={() => {
                 setMenuPos(null)
+                bookmarkWholeQueue(queue)
+              }}
+              className="w-full text-left px-2.5 py-1.5 rounded-md hover:bg-surface-active flex items-center gap-2 transition-colors focus-visible:outline-none focus-visible:bg-surface-active">
+              <BookmarkPlus
+                size={13}
+                strokeWidth={1.75}
+                className="text-muted-foreground"
+                aria-hidden="true"
+              />
+              <span>Bookmark whole queue</span>
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setMenuPos(null)
                 archiveQueue(queue)
               }}
               className="w-full text-left px-2.5 py-1.5 rounded-md hover:bg-surface-active flex items-center gap-2 transition-colors focus-visible:outline-none focus-visible:bg-surface-active">
@@ -509,7 +541,41 @@ export function QueueItem({
               <span>Rename queue</span>
             </button>
 
-            <div className="my-1 mx-1 border-t border-border" />
+            {/* Inline color swatch picker */}
+            <div className="my-1.5 mx-1 border-t border-border/80" />
+            <div className="px-2 pb-1.5">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">
+                Color
+              </div>
+              <div className="flex items-center justify-between gap-1 flex-wrap">
+                {GROUP_COLORS.map((colorName) => {
+                  const swatch = getGroupPalette(colorName, isDark).pillBg
+                  const isCurrent = queue.group.color === colorName
+                  return (
+                    <button
+                      key={colorName}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={isCurrent}
+                      aria-label={`Set queue color to ${colorName}`}
+                      title={colorName}
+                      style={{ backgroundColor: swatch }}
+                      onClick={() => {
+                        setMenuPos(null)
+                        changeQueueColor(queue, colorName)
+                      }}
+                      className={cn(
+                        "w-4 h-4 rounded-full transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        isCurrent &&
+                          "ring-2 ring-foreground ring-offset-1 ring-offset-popover scale-105"
+                      )}
+                    />
+                  )
+                })}
+              </div>
+            </div>
+
+            <div className="my-1 mx-1 border-t border-border/80" />
             <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
               <ArrowUpDown size={10} strokeWidth={1.75} aria-hidden="true" />
               <span>Sort</span>
@@ -535,6 +601,19 @@ export function QueueItem({
                 {item.label}
               </button>
             ))}
+
+            <div className="my-1 mx-1 border-t border-border/80" />
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setMenuPos(null)
+                deleteQueue(queue)
+              }}
+              className="w-full text-left px-2.5 py-1.5 rounded-md hover:bg-destructive/15 flex items-center gap-2 text-destructive transition-colors focus-visible:outline-none focus-visible:bg-destructive/15">
+              <Trash2 size={13} strokeWidth={1.75} aria-hidden="true" />
+              <span>Delete queue</span>
+            </button>
           </div>,
           document.body
         )}

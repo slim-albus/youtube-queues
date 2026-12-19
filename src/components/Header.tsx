@@ -1,5 +1,17 @@
-import { ArrowLeft, Check, Search, Settings, X } from "lucide-react"
+import {
+  ArrowLeft,
+  Check,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  LayoutList,
+  LocateFixed,
+  Rows3,
+  Search,
+  Settings,
+  X
+} from "lucide-react"
 
+import { TabViewMode } from "../lib/settings"
 import { StatusFilter } from "../lib/types"
 import { cn } from "../lib/utils"
 
@@ -8,6 +20,12 @@ interface HeaderProps {
   savedFlash: boolean
   onBackFromSettings: () => void
   onOpenSettings: () => void
+  hasQueues: boolean
+  allCollapsed: boolean
+  tabViewMode: TabViewMode
+  onJumpToCurrentQueue: () => void
+  onToggleViewMode: () => void
+  onToggleCollapseAll: () => void
   searchOpen: boolean
   setSearchOpen: (open: boolean) => void
   searchQuery: string
@@ -28,6 +46,12 @@ export function Header({
   savedFlash,
   onBackFromSettings,
   onOpenSettings,
+  hasQueues,
+  allCollapsed,
+  tabViewMode,
+  onJumpToCurrentQueue,
+  onToggleViewMode,
+  onToggleCollapseAll,
   searchOpen,
   setSearchOpen,
   searchQuery,
@@ -77,9 +101,12 @@ export function Header({
     )
   }
 
+  const iconBtnClass =
+    "text-muted-foreground hover:text-foreground p-1.5 rounded-lg hover:bg-surface-hover transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+
   return (
     <header className="shrink-0 bg-background border-b border-border px-2.5 py-2 z-20">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex items-center justify-between gap-1.5">
         <div className="flex items-center gap-2 min-w-0">
           <svg
             xmlns="http://www.w3.org/2000/svg"
@@ -91,13 +118,59 @@ export function Header({
             className="text-brand shrink-0">
             <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z" />
           </svg>
-
           <h1 className="text-sm font-semibold text-foreground tracking-tight truncate">
             YouTube Queues
           </h1>
         </div>
 
         <div className="flex items-center gap-0.5 shrink-0">
+          {hasQueues && (
+            <>
+              <button
+                type="button"
+                onClick={onJumpToCurrentQueue}
+                aria-label="Jump to current queue"
+                className={iconBtnClass}
+                title="Jump to current queue">
+                <LocateFixed size={14.5} strokeWidth={1.75} aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                onClick={onToggleCollapseAll}
+                aria-label={allCollapsed ? "Expand all queues" : "Collapse all queues"}
+                className={iconBtnClass}
+                title={allCollapsed ? "Expand all queues" : "Collapse all queues"}>
+                {allCollapsed ? (
+                  <ChevronsUpDown size={14.5} strokeWidth={1.75} aria-hidden="true" />
+                ) : (
+                  <ChevronsDownUp size={14.5} strokeWidth={1.75} aria-hidden="true" />
+                )}
+              </button>
+            </>
+          )}
+
+          <button
+            type="button"
+            onClick={onToggleViewMode}
+            aria-label={
+              tabViewMode === "detailed"
+                ? "Switch to compact view"
+                : "Switch to thumbnail view"
+            }
+            className={iconBtnClass}
+            title={
+              tabViewMode === "detailed"
+                ? "Compact view"
+                : "Thumbnail view"
+            }>
+            {tabViewMode === "detailed" ? (
+              <Rows3 size={14.5} strokeWidth={1.75} aria-hidden="true" />
+            ) : (
+              <LayoutList size={14.5} strokeWidth={1.75} aria-hidden="true" />
+            )}
+          </button>
+
           <button
             type="button"
             onClick={handleToggleSearch}
@@ -108,34 +181,33 @@ export function Header({
             }
             aria-expanded={searchOpen}
             className={cn(
-              "p-1.5 rounded-lg transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              searchOpen || hasActiveFilter
-                ? "bg-surface-active text-foreground"
-                : "text-muted-foreground hover:text-foreground hover:bg-surface-hover"
+              iconBtnClass,
+              (searchOpen || hasActiveFilter) &&
+                "bg-surface-active text-foreground"
             )}
             title="Search & Filter">
-            <Search size={15} strokeWidth={1.75} aria-hidden="true" />
+            <Search size={14.5} strokeWidth={1.75} aria-hidden="true" />
           </button>
 
           <button
             type="button"
             onClick={onOpenSettings}
             aria-label="Open settings"
-            className="text-muted-foreground hover:text-foreground p-1.5 rounded-lg hover:bg-surface-hover transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className={iconBtnClass}
             title="Settings">
-            <Settings size={15} strokeWidth={1.75} aria-hidden="true" />
+            <Settings size={14.5} strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
       </div>
 
       {searchOpen && (
-        <div className="mt-2 space-y-1.5">
+        <div className="mt-3 mb-1 space-y-2.5">
           <div className="relative flex items-center">
             <Search
-              size={13}
+              size={14}
               strokeWidth={1.75}
               aria-hidden="true"
-              className="absolute left-2.5 text-muted-foreground pointer-events-none"
+              className="absolute left-3 text-muted-foreground pointer-events-none"
             />
             <input
               type="text"
@@ -151,23 +223,23 @@ export function Header({
                   }
                 }
               }}
-              placeholder="Filter videos by title..."
-              aria-label="Filter videos by title"
-              className="w-full bg-input border border-border rounded-lg pl-7 pr-7 py-1 text-xs text-foreground placeholder:text-muted-foreground/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              placeholder="Search videos or queues..."
+              aria-label="Search videos or queues"
+              className="w-full bg-card border border-border rounded-xl pl-9 pr-8 py-2 text-[12.5px] text-foreground placeholder:text-muted-foreground/80 outline-none focus:border-foreground/40 focus:bg-input transition-colors"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery("")}
                 aria-label="Clear search query"
-                className="absolute right-1.5 p-0.5 rounded text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                <X size={12} strokeWidth={1.75} aria-hidden="true" />
+                className="absolute right-2 p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                <X size={13} strokeWidth={1.75} aria-hidden="true" />
               </button>
             )}
           </div>
 
           <div
-            className="flex items-center gap-1 flex-wrap"
+            className="flex items-center gap-1.5 flex-wrap"
             role="group"
             aria-label="Filter videos by status">
             {FILTER_OPTIONS.map((opt) => {
@@ -179,7 +251,7 @@ export function Header({
                   onClick={() => setStatusFilter(opt.value)}
                   aria-pressed={isSelected}
                   className={cn(
-                    "px-2 py-0.5 rounded-full text-[11px] font-medium transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    "px-2.5 py-1 rounded-full text-[11.5px] font-medium transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     isSelected
                       ? "bg-foreground text-background"
                       : "bg-secondary text-muted-foreground hover:bg-surface-hover hover:text-foreground"
@@ -195,7 +267,7 @@ export function Header({
                   setSearchQuery("")
                   setStatusFilter("all")
                 }}
-                className="ml-auto text-[11px] text-muted-foreground hover:text-foreground underline-offset-2 hover:underline px-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded">
+                className="ml-auto text-[11.5px] text-muted-foreground hover:text-foreground underline-offset-2 hover:underline px-1.5 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded">
                 Reset
               </button>
             )}
