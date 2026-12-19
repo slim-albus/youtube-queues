@@ -147,7 +147,7 @@ export function ContextMenu({
     <div
       ref={menuRef}
       role="menu"
-      className="fixed z-[100] w-[208px] bg-popover text-popover-foreground border border-border rounded-xl shadow-2xl p-1.5 select-none"
+      className="ytq-pop fixed z-[100] w-[208px] bg-popover text-popover-foreground border border-border rounded-xl shadow-2xl p-1.5 select-none"
       style={{ left: `${adjustedX}px`, top: `${adjustedY}px` }}
       onClick={(e) => e.stopPropagation()}>
       {/* Queue Movement Submenu */}
@@ -372,7 +372,7 @@ export function ContextMenu({
           onMouseEnter={cancelCloseSubmenu}
           onMouseLeave={scheduleCloseSubmenu}
           style={{ left: `${submenuPos.left}px`, top: `${submenuPos.top}px` }}
-          className="fixed z-[110] w-[176px] max-h-60 overflow-y-auto bg-popover border border-border rounded-xl shadow-2xl p-1.5 space-y-1">
+          className="ytq-pop fixed z-[110] w-[176px] max-h-60 overflow-y-auto bg-popover border border-border rounded-xl shadow-2xl p-1.5 space-y-1">
           {otherQueues.map((q) => {
             const palette = getGroupPalette(q.group.color, isDark)
             return (

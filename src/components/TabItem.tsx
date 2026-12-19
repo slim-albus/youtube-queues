@@ -9,6 +9,7 @@ import {
   extractVideoId,
   getThumbnailUrl
 } from "../lib/utils"
+import { HighlightText } from "./HighlightText"
 
 const YT_FAVICON_FALLBACK = "https://www.youtube.com/favicon.ico"
 
@@ -23,6 +24,7 @@ interface TabItemProps {
   dragPosition: "before" | "after"
   realMemoryMb?: number
   isPlayingOverride?: boolean
+  searchQuery?: string
   onHoverTab?: () => void
   handleDragStart: (e: React.DragEvent, tab: Tab) => void
   handleDragOver: (e: React.DragEvent, tab: Tab) => void
@@ -49,6 +51,7 @@ export function TabItem({
   dragPosition,
   realMemoryMb,
   isPlayingOverride,
+  searchQuery = "",
   onHoverTab,
   handleDragStart,
   handleDragOver,
@@ -205,7 +208,7 @@ export function TabItem({
                     : "text-foreground/95"
               )}
               title={`${displayTitle} • ${memoryText}`}>
-              {displayTitle}
+              <HighlightText text={displayTitle} query={searchQuery} />
             </span>
           </div>
         </div>

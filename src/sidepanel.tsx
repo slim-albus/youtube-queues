@@ -766,11 +766,13 @@ function SidePanel() {
         onBackFromSettings={() => setView("queues")}
         onOpenSettings={() => setView("settings")}
         hasQueues={queues.length > 0}
+        hasTabs={totalTabs > 0}
         allCollapsed={allCollapsed}
         tabViewMode={settings.tabViewMode}
         onJumpToCurrentQueue={handleJumpToCurrentQueue}
         onToggleViewMode={handleToggleViewMode}
         onToggleCollapseAll={handleToggleCollapseAll}
+        onUnloadAllOtherTabs={handleUnloadAllOtherTabs}
         searchOpen={searchOpen}
         setSearchOpen={setSearchOpen}
         searchQuery={searchQuery}
@@ -780,7 +782,7 @@ function SidePanel() {
       />
 
       {view === "settings" ? (
-        <main className="flex-1 overflow-y-auto overflow-x-hidden px-2.5 py-3 min-w-0">
+        <main className="ytq-view-in flex-1 overflow-y-auto overflow-x-hidden px-2.5 py-3 min-w-0">
           <SettingsForm
             settings={settings}
             onChange={handleSettingsChange}
@@ -793,7 +795,7 @@ function SidePanel() {
         <>
           <main
             ref={scrollContainerRef}
-            className="flex-1 overflow-y-auto overflow-x-hidden px-2 pt-0 pb-2 relative min-w-0">
+            className="ytq-view-in flex-1 overflow-y-auto overflow-x-hidden px-2 pt-0 pb-2 relative min-w-0">
             {queues.length === 0 && ungroupedTabs.length === 0 && (
               <div className="flex flex-col items-center justify-center text-center py-12 px-4 text-muted-foreground space-y-2">
                 <p className="text-sm font-medium text-foreground/90">
@@ -849,6 +851,7 @@ function SidePanel() {
                 showAudioIndicator={settings.showAudioIndicator}
                 showQueueColorTint={settings.showQueueColorTint}
                 tabViewMode={settings.tabViewMode}
+                searchQuery={searchQuery}
                 tabMemoryMap={tabMemoryMap}
                 playbackStateMap={playbackStateMap}
                 fetchTabMemory={fetchTabDetails}
@@ -902,6 +905,7 @@ function SidePanel() {
               hasQueues={filteredQueues.length > 0}
               isDraggingGroupedTab={isDraggingGroupedTab}
               tabViewMode={settings.tabViewMode}
+              searchQuery={searchQuery}
               showAudioIndicator={settings.showAudioIndicator}
               closeButtonBehavior={settings.closeButtonBehavior}
               activeTabId={activeTabId}
@@ -942,7 +946,7 @@ function SidePanel() {
             <div
               role="status"
               aria-live="polite"
-              className="absolute bottom-14 left-1/2 -translate-x-1/2 z-50 bg-popover text-popover-foreground border border-border px-3 py-1 rounded-full shadow-lg text-[11.5px] font-medium whitespace-nowrap pointer-events-none">
+              className="ytq-toast absolute bottom-14 left-1/2 -translate-x-1/2 z-50 bg-popover text-popover-foreground border border-border px-3 py-1 rounded-full shadow-lg text-[11.5px] font-medium whitespace-nowrap pointer-events-none">
               {toast}
             </div>
           )}
@@ -960,7 +964,6 @@ function SidePanel() {
             scrollDirection={scrollDirection}
             onScrollClick={handleScrollClick}
             onOpenNewYoutubeTab={handleOpenNewYoutubeTab}
-            onUnloadAllOtherTabs={handleUnloadAllOtherTabs}
           />
         </>
       )}

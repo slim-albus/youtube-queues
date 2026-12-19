@@ -10,6 +10,7 @@ interface UngroupedTabsSectionProps {
   hasQueues: boolean
   isDraggingGroupedTab: boolean
   tabViewMode: TabViewMode
+  searchQuery?: string
   showAudioIndicator: boolean
   closeButtonBehavior: CloseButtonBehavior
   activeTabId: number | null
@@ -37,6 +38,7 @@ export function UngroupedTabsSection({
   hasQueues,
   isDraggingGroupedTab,
   tabViewMode,
+  searchQuery = "",
   showAudioIndicator,
   closeButtonBehavior,
   activeTabId,
@@ -110,6 +112,7 @@ export function UngroupedTabsSection({
               closeButtonBehavior={closeButtonBehavior}
               realMemoryMb={tabMemoryMap[tab.id!]}
               isPlayingOverride={playbackStateMap[tab.id!]}
+              searchQuery={searchQuery}
               onHoverTab={() => fetchTabMemory(tab.id!)}
               activeTabId={activeTabId}
               dragOverTabId={dragOverTabId}

@@ -5,6 +5,7 @@ import {
   ChevronsUpDown,
   LayoutList,
   LocateFixed,
+  Moon,
   Rows3,
   Search,
   Settings,
@@ -14,6 +15,7 @@ import {
 import { TabViewMode } from "../lib/settings"
 import { StatusFilter } from "../lib/types"
 import { cn } from "../lib/utils"
+import { YouTubeIcon } from "./YouTubeIcon"
 
 interface HeaderProps {
   view: "queues" | "settings"
@@ -21,11 +23,13 @@ interface HeaderProps {
   onBackFromSettings: () => void
   onOpenSettings: () => void
   hasQueues: boolean
+  hasTabs: boolean
   allCollapsed: boolean
   tabViewMode: TabViewMode
   onJumpToCurrentQueue: () => void
   onToggleViewMode: () => void
   onToggleCollapseAll: () => void
+  onUnloadAllOtherTabs: () => void
   searchOpen: boolean
   setSearchOpen: (open: boolean) => void
   searchQuery: string
@@ -47,11 +51,13 @@ export function Header({
   onBackFromSettings,
   onOpenSettings,
   hasQueues,
+  hasTabs,
   allCollapsed,
   tabViewMode,
   onJumpToCurrentQueue,
   onToggleViewMode,
   onToggleCollapseAll,
+  onUnloadAllOtherTabs,
   searchOpen,
   setSearchOpen,
   searchQuery,
@@ -102,22 +108,13 @@ export function Header({
   }
 
   const iconBtnClass =
-    "text-muted-foreground hover:text-foreground p-1.5 rounded-lg hover:bg-surface-hover transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    "text-muted-foreground hover:text-foreground p-1.5 rounded-lg hover:bg-surface-hover active:scale-95 transition-all motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 
   return (
     <header className="shrink-0 bg-background border-b border-border px-2.5 py-2 z-20">
       <div className="flex items-center justify-between gap-1.5">
         <div className="flex items-center gap-2 min-w-0">
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
-            fill="currentColor"
-            aria-hidden="true"
-            className="text-brand shrink-0">
-            <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z" />
-          </svg>
+          <YouTubeIcon size={18} className="shrink-0" />
           <h1 className="text-sm font-semibold text-foreground tracking-tight truncate">
             YouTube Queues
           </h1>
@@ -132,7 +129,7 @@ export function Header({
                 aria-label="Jump to current queue"
                 className={iconBtnClass}
                 title="Jump to current queue">
-                <LocateFixed size={14.5} strokeWidth={1.75} aria-hidden="true" />
+                <LocateFixed size={14} strokeWidth={1.75} aria-hidden="true" />
               </button>
 
               <button
@@ -142,12 +139,23 @@ export function Header({
                 className={iconBtnClass}
                 title={allCollapsed ? "Expand all queues" : "Collapse all queues"}>
                 {allCollapsed ? (
-                  <ChevronsUpDown size={14.5} strokeWidth={1.75} aria-hidden="true" />
+                  <ChevronsUpDown size={14} strokeWidth={1.75} aria-hidden="true" />
                 ) : (
-                  <ChevronsDownUp size={14.5} strokeWidth={1.75} aria-hidden="true" />
+                  <ChevronsDownUp size={14} strokeWidth={1.75} aria-hidden="true" />
                 )}
               </button>
             </>
+          )}
+
+          {hasTabs && (
+            <button
+              type="button"
+              onClick={onUnloadAllOtherTabs}
+              aria-label="Unload all inactive tabs"
+              className={iconBtnClass}
+              title="Unload all inactive tabs">
+              <Moon size={14} strokeWidth={1.75} aria-hidden="true" />
+            </button>
           )}
 
           <button
@@ -201,7 +209,7 @@ export function Header({
       </div>
 
       {searchOpen && (
-        <div className="mt-3 mb-1 space-y-2.5">
+        <div className="mt-3 mb-1 space-y-2.5 ytq-slide-down">
           <div className="relative flex items-center">
             <Search
               size={14}

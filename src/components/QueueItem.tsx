@@ -16,6 +16,7 @@ import {
 import { CloseButtonBehavior, TabViewMode } from "../lib/settings"
 import { Queue, Tab, TabGroup } from "../lib/types"
 import { cn, getGroupPalette } from "../lib/utils"
+import { HighlightText } from "./HighlightText"
 import { TabItem } from "./TabItem"
 
 export type QueueSortMode = "title" | "active_first" | "asleep_first" | "reverse"
@@ -49,6 +50,7 @@ interface QueueItemProps {
   showAudioIndicator: boolean
   showQueueColorTint: boolean
   tabViewMode: TabViewMode
+  searchQuery?: string
   closeButtonBehavior: CloseButtonBehavior
   tabMemoryMap: Record<number, number>
   playbackStateMap: Record<number, boolean>
@@ -103,6 +105,7 @@ export function QueueItem({
   showAudioIndicator,
   showQueueColorTint,
   tabViewMode,
+  searchQuery = "",
   closeButtonBehavior,
   tabMemoryMap,
   playbackStateMap,
@@ -311,7 +314,15 @@ export function QueueItem({
               />
             ) : (
               <h2 className="font-semibold truncate text-[12.5px] leading-tight tracking-[0.005em]">
-                {queue.group.title || "Unnamed"}
+                <HighlightText
+                  text={queue.group.title || "Unnamed"}
+                  query={searchQuery}
+                  markClassName={
+                    showQueueColorTint
+                      ? "bg-black/20 rounded-[3px] px-0.5"
+                      : "bg-brand/30 text-foreground rounded-[3px] px-0.5"
+                  }
+                />
               </h2>
             )}
           </div>
@@ -390,52 +401,55 @@ export function QueueItem({
         </div>
       </div>
 
-      {/* Expanded tab list with continuous vertical connector line */}
-      {!isCollapsed && (
-        <div className="relative pl-3 pt-0.5 pb-1 min-w-0">
-          <span
-            aria-hidden="true"
-            style={{ backgroundColor: palette.line }}
-            className="absolute left-1 top-0.5 bottom-1.5 w-[2.5px] rounded-full opacity-90"
-          />
+      {/* Expanded tab list with smooth collapse transition & continuous vertical connector line */}
+      <div className="ytq-collapse" data-collapsed={isCollapsed ? "true" : "false"}>
+        <div>
+          <div className="relative pl-3 pt-0.5 pb-1 min-w-0">
+            <span
+              aria-hidden="true"
+              style={{ backgroundColor: palette.line }}
+              className="absolute left-1 top-0.5 bottom-1.5 w-[2.5px] rounded-full opacity-90"
+            />
 
-          <div
-            role="list"
-            className={cn(
-              "space-y-0.5 min-w-0",
-              tabViewMode === "detailed" && "space-y-1"
-            )}>
-            {queue.tabs.map((tab) => (
-              <TabItem
-                key={tab.id}
-                tab={tab}
-                groupColorHex={palette.line}
-                tabViewMode={tabViewMode}
-                showAudioIndicator={showAudioIndicator}
-                closeButtonBehavior={closeButtonBehavior}
-                realMemoryMb={tabMemoryMap[tab.id!]}
-                isPlayingOverride={playbackStateMap[tab.id!]}
-                onHoverTab={() => fetchTabMemory(tab.id!)}
-                activeTabId={activeTabId}
-                dragOverTabId={dragOverTabId}
-                dragPosition={dragPosition}
-                handleDragStart={handleDragStart}
-                handleDragOver={handleDragOver}
-                handleDragLeave={handleDragLeave}
-                handleDragEnd={handleDragEnd}
-                handleDrop={handleDrop}
-                handleGoToTab={handleGoToTab}
-                handleKeyboardMove={handleKeyboardMove}
-                closeTab={closeTab}
-                unloadTab={unloadTab}
-                toggleMuteTab={toggleMuteTab}
-                togglePlayPauseTab={togglePlayPauseTab}
-                onContextMenu={onContextMenu}
-              />
-            ))}
+            <div
+              role="list"
+              className={cn(
+                "space-y-0.5 min-w-0",
+                tabViewMode === "detailed" && "space-y-1"
+              )}>
+              {queue.tabs.map((tab) => (
+                <TabItem
+                  key={tab.id}
+                  tab={tab}
+                  groupColorHex={palette.line}
+                  tabViewMode={tabViewMode}
+                  showAudioIndicator={showAudioIndicator}
+                  closeButtonBehavior={closeButtonBehavior}
+                  realMemoryMb={tabMemoryMap[tab.id!]}
+                  isPlayingOverride={playbackStateMap[tab.id!]}
+                  searchQuery={searchQuery}
+                  onHoverTab={() => fetchTabMemory(tab.id!)}
+                  activeTabId={activeTabId}
+                  dragOverTabId={dragOverTabId}
+                  dragPosition={dragPosition}
+                  handleDragStart={handleDragStart}
+                  handleDragOver={handleDragOver}
+                  handleDragLeave={handleDragLeave}
+                  handleDragEnd={handleDragEnd}
+                  handleDrop={handleDrop}
+                  handleGoToTab={handleGoToTab}
+                  handleKeyboardMove={handleKeyboardMove}
+                  closeTab={closeTab}
+                  unloadTab={unloadTab}
+                  toggleMuteTab={toggleMuteTab}
+                  togglePlayPauseTab={togglePlayPauseTab}
+                  onContextMenu={onContextMenu}
+                />
+              ))}
+            </div>
           </div>
         </div>
-      )}
+      </div>
 
       {isQueueDropTarget && queueDragPosition === "after" && (
         <div
@@ -453,7 +467,7 @@ export function QueueItem({
             role="menu"
             style={{ left: `${menuPos.x}px`, top: `${menuPos.y}px` }}
             onClick={(e) => e.stopPropagation()}
-            className="fixed z-[100] w-[196px] bg-popover text-popover-foreground border border-border rounded-xl shadow-2xl p-1.5 text-xs select-none">
+            className="ytq-pop fixed z-[100] w-[196px] bg-popover text-popover-foreground border border-border rounded-xl shadow-2xl p-1.5 text-xs select-none">
             <button
               type="button"
               role="menuitem"
