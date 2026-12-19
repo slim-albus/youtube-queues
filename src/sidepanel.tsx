@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { createPortal } from "react-dom"
 import { Search } from "lucide-react"
 
 import "./style.css"
@@ -9,8 +10,13 @@ import { Header } from "./components/Header"
 import { QueueItem, QueueSortMode } from "./components/QueueItem"
 import { SavedQueuesSection } from "./components/SavedQueuesSection"
 import { SettingsForm } from "./components/SettingsForm"
+import { TabItem } from "./components/TabItem"
 import { UngroupedTabsSection } from "./components/UngroupedTabsSection"
-import { useAutoScroll } from "./hooks/useAutoScroll"
+import {
+  QueueDropTarget,
+  TabDropTarget,
+  usePointerDrag
+} from "./hooks/usePointerDrag"
 import { useQueuesData } from "./hooks/useQueuesData"
 import { useTheme } from "./hooks/useTheme"
 import { useToast } from "./hooks/useToast"
@@ -30,7 +36,7 @@ import {
   updateSettings
 } from "./lib/settings"
 import { Queue, StatusFilter, Tab, TabGroup } from "./lib/types"
-import { cleanVideoTitle, computeDragShift } from "./lib/utils"
+import { cleanVideoTitle, getGroupPalette } from "./lib/utils"
 
 function SidePanel() {
   const [view, setView] = useState<"queues" | "settings">("queues")
@@ -48,18 +54,6 @@ function SidePanel() {
   const [editTitle, setEditTitle] = useState("")
   const [isCreatingQueue, setIsCreatingQueue] = useState(false)
   const [newQueueName, setNewQueueName] = useState("")
-
-  const [draggedTab, setDraggedTab] = useState<Tab | null>(null)
-  const [draggedTabHeight, setDraggedTabHeight] = useState(0)
-  const [dragOverTabId, setDragOverTabId] = useState<number | null>(null)
-  const [dragPosition, setDragPosition] = useState<"before" | "after">("after")
-
-  const [draggedQueueId, setDraggedQueueId] = useState<number | null>(null)
-  const [draggedQueueHeight, setDraggedQueueHeight] = useState(0)
-  const [dragOverQueueId, setDragOverQueueId] = useState<number | null>(null)
-  const [queueDragPosition, setQueueDragPosition] = useState<
-    "before" | "after"
-  >("after")
 
   const [contextMenu, setContextMenu] = useState<{
     x: number
@@ -90,19 +84,118 @@ function SidePanel() {
     loadData
   } = useQueuesData()
 
-  const clearDragState = useCallback(() => {
-    setDraggedTab(null)
-    setDragOverTabId(null)
-    setDraggedQueueId(null)
-    setDragOverQueueId(null)
-  }, [])
+  // Commit dropped tab using exact Chrome tab indices
+  const commitTabDrop = useCallback(
+    async (draggedTab: Tab, target: TabDropTarget) => {
+      if (!draggedTab.id) return
+      const noneGroupId = chrome.tabGroups.TAB_GROUP_ID_NONE
 
-  const { resetAutoScroll } = useAutoScroll({
-    scrollContainerRef,
-    isDragging: draggedTab !== null || draggedQueueId !== null,
-    enabled: settings.autoScrollOnDrag,
-    onDragEndGlobal: clearDragState
-  })
+      if (target.kind === "ungroup") {
+        if (draggedTab.groupId !== noneGroupId) {
+          await chrome.tabs.ungroup(draggedTab.id).catch(() => {})
+          showToast("Removed from queue")
+          loadData()
+        }
+        return
+      }
+
+      if (target.kind === "queue-header") {
+        if (draggedTab.groupId !== target.groupId) {
+          await chrome.tabs
+            .group({ tabIds: draggedTab.id, groupId: target.groupId })
+            .catch(() => {})
+          if (settings.keepBrowserGroupsCollapsed) {
+            await chrome.tabGroups
+              .update(target.groupId, { collapsed: true })
+              .catch(() => {})
+          }
+          const q = queues.find((item) => item.group.id === target.groupId)
+          showToast(`Moved to "${q?.group.title || "Unnamed"}"`)
+          loadData()
+        }
+        return
+      }
+
+      // Dropped relative to another tab
+      const allTabs = [
+        ...queues.flatMap((q) => q.tabs),
+        ...ungroupedTabs
+      ]
+      const targetTab = allTabs.find((t) => t.id === target.tabId)
+      if (!targetTab || targetTab.id === draggedTab.id) return
+
+      let dropIndex =
+        targetTab.index + (target.position === "after" ? 1 : 0)
+
+      if (draggedTab.groupId !== targetTab.groupId) {
+        if (targetTab.groupId === noneGroupId) {
+          await chrome.tabs.ungroup(draggedTab.id).catch(() => {})
+        } else {
+          await chrome.tabs
+            .group({ tabIds: draggedTab.id, groupId: targetTab.groupId })
+            .catch(() => {})
+          if (settings.keepBrowserGroupsCollapsed) {
+            await chrome.tabGroups
+              .update(targetTab.groupId, { collapsed: true })
+              .catch(() => {})
+          }
+        }
+      }
+
+      if (
+        draggedTab.windowId === targetTab.windowId &&
+        draggedTab.index < dropIndex
+      ) {
+        dropIndex = Math.max(0, dropIndex - 1)
+      }
+
+      await chrome.tabs.move(draggedTab.id, { index: dropIndex }).catch(() => {})
+      loadData()
+    },
+    [queues, ungroupedTabs, settings.keepBrowserGroupsCollapsed, showToast, loadData]
+  )
+
+  // Commit dropped queue reorder using exact tabGroups.move index math
+  const commitQueueDrop = useCallback(
+    async (draggedQueue: Queue, target: QueueDropTarget) => {
+      if (draggedQueue.group.id === target.groupId) return
+      const targetQueue = queues.find((q) => q.group.id === target.groupId)
+      if (!draggedQueue.tabs.length || !targetQueue?.tabs.length) return
+
+      const srcFirst = Math.min(...draggedQueue.tabs.map((t) => t.index))
+      const srcLen = draggedQueue.tabs.length
+      const dstFirst = Math.min(...targetQueue.tabs.map((t) => t.index))
+      const dstLast = Math.max(...targetQueue.tabs.map((t) => t.index))
+
+      const targetIndex =
+        srcFirst < dstFirst
+          ? target.position === "before"
+            ? Math.max(0, dstFirst - srcLen)
+            : Math.max(0, dstLast - srcLen + 1)
+          : target.position === "before"
+            ? dstFirst
+            : dstLast + 1
+
+      try {
+        await chrome.tabGroups.move(draggedQueue.group.id, {
+          index: targetIndex
+        })
+        showToast(`Moved "${draggedQueue.group.title || "Unnamed"}"`)
+        loadData()
+      } catch {
+        showToast("Couldn't reorder queue")
+      }
+    },
+    [queues, showToast, loadData]
+  )
+
+  const { activeDrag, startTabDrag, startQueueDrag, shouldSuppressClick } =
+    usePointerDrag({
+      scrollContainerRef,
+      autoScrollEnabled: settings.autoScrollOnDrag,
+      onCommitTabDrop: commitTabDrop,
+      onCommitQueueDrop: commitQueueDrop
+    })
 
   // Load settings & saved queues and keep them in sync across windows
   useEffect(() => {
@@ -346,7 +439,10 @@ function SidePanel() {
     setCollapsedGroupIds(
       shouldCollapse ? new Set(queues.map((q) => q.group.id)) : new Set()
     )
-    if (!settings.keepBrowserGroupsCollapsed && settings.openBrowserGroupOnExpand) {
+    if (
+      !settings.keepBrowserGroupsCollapsed &&
+      settings.openBrowserGroupOnExpand
+    ) {
       await Promise.all(
         queues.map((q) =>
           chrome.tabGroups
@@ -560,157 +656,6 @@ function SidePanel() {
     loadData()
   }
 
-  // --- Drag & Drop (Queues & Tabs) ---
-  const handleQueueDragStart = (e: React.DragEvent, queue: Queue) => {
-    const section = (e.currentTarget as HTMLElement).closest("section")
-    const height =
-      section?.getBoundingClientRect().height ||
-      e.currentTarget.getBoundingClientRect().height
-    setDraggedQueueId(queue.group.id)
-    setDraggedQueueHeight(height + 4)
-    setDraggedTab(null)
-    e.dataTransfer.effectAllowed = "move"
-    e.dataTransfer.setData("application/x-ytq-queue", String(queue.group.id))
-  }
-
-  const handleQueueDragOver = (e: React.DragEvent, queue: Queue) => {
-    if (draggedQueueId === null || draggedQueueId === queue.group.id) return
-    e.preventDefault()
-    const rect = e.currentTarget.getBoundingClientRect()
-    const pos = e.clientY < rect.top + rect.height / 2 ? "before" : "after"
-    if (dragOverQueueId !== queue.group.id || queueDragPosition !== pos) {
-      setDragOverQueueId(queue.group.id)
-      setQueueDragPosition(pos)
-    }
-  }
-
-  const handleQueueDrop = async (e: React.DragEvent, targetQueue: Queue) => {
-    e.preventDefault()
-    setDragOverQueueId(null)
-    resetAutoScroll()
-
-    if (draggedQueueId === null || draggedQueueId === targetQueue.group.id) {
-      setDraggedQueueId(null)
-      return
-    }
-
-    const draggedQueue = queues.find((q) => q.group.id === draggedQueueId)
-    setDraggedQueueId(null)
-    if (!draggedQueue?.tabs.length || !targetQueue.tabs.length) return
-
-    const srcFirst = Math.min(...draggedQueue.tabs.map((t) => t.index))
-    const srcLen = draggedQueue.tabs.length
-    const dstFirst = Math.min(...targetQueue.tabs.map((t) => t.index))
-    const dstLast = Math.max(...targetQueue.tabs.map((t) => t.index))
-
-    const targetIndex =
-      srcFirst < dstFirst
-        ? queueDragPosition === "before"
-          ? Math.max(0, dstFirst - srcLen)
-          : Math.max(0, dstLast - srcLen + 1)
-        : queueDragPosition === "before"
-          ? dstFirst
-          : dstLast + 1
-
-    try {
-      await chrome.tabGroups.move(draggedQueue.group.id, { index: targetIndex })
-      showToast(`Moved "${draggedQueue.group.title || "Unnamed"}"`)
-      loadData()
-    } catch {
-      showToast("Couldn't reorder queue")
-    }
-  }
-
-  const handleDragStart = (e: React.DragEvent, tab: Tab) => {
-    setDraggedTabHeight(e.currentTarget.getBoundingClientRect().height)
-    setDraggedQueueId(null)
-    e.dataTransfer.effectAllowed = "move"
-    e.dataTransfer.setData("application/x-ytq-tab", String(tab.id))
-    // Defer dimming so Chrome captures a crisp opaque drag preview image
-    requestAnimationFrame(() => setDraggedTab(tab))
-  }
-
-  const handleDragOver = (e: React.DragEvent, tab: Tab) => {
-    e.preventDefault()
-    if (!draggedTab || draggedTab.id === tab.id) return
-    const rect = e.currentTarget.getBoundingClientRect()
-    const pos = e.clientY < rect.top + rect.height / 2 ? "before" : "after"
-    if (dragOverTabId !== tab.id || dragPosition !== pos) {
-      setDragOverTabId(tab.id!)
-      setDragPosition(pos)
-    }
-  }
-
-  const handleDrop = async (e: React.DragEvent, targetTab: Tab) => {
-    e.preventDefault()
-    setDragOverTabId(null)
-    resetAutoScroll()
-
-    if (!draggedTab || draggedTab.id === targetTab.id) {
-      setDraggedTab(null)
-      return
-    }
-
-    const noneGroupId = chrome.tabGroups.TAB_GROUP_ID_NONE
-    let dropIndex = targetTab.index + (dragPosition === "after" ? 1 : 0)
-
-    if (draggedTab.groupId !== targetTab.groupId) {
-      if (targetTab.groupId === noneGroupId) {
-        await chrome.tabs.ungroup(draggedTab.id!)
-      } else {
-        await chrome.tabs.group({
-          tabIds: draggedTab.id!,
-          groupId: targetTab.groupId
-        })
-        if (settings.keepBrowserGroupsCollapsed) {
-          await chrome.tabGroups
-            .update(targetTab.groupId, { collapsed: true })
-            .catch(() => {})
-        }
-      }
-    }
-
-    // Account for Chrome removing the source tab before inserting in the same window
-    if (
-      draggedTab.windowId === targetTab.windowId &&
-      draggedTab.index < dropIndex
-    ) {
-      dropIndex = Math.max(0, dropIndex - 1)
-    }
-
-    await chrome.tabs.move(draggedTab.id!, { index: dropIndex })
-    setDraggedTab(null)
-    loadData()
-  }
-
-  const handleTabDropOnHeader = async (queue: Queue) => {
-    if (!draggedTab?.id) return
-    if (draggedTab.groupId !== queue.group.id) {
-      await chrome.tabs.group({
-        tabIds: draggedTab.id,
-        groupId: queue.group.id
-      })
-      if (settings.keepBrowserGroupsCollapsed) {
-        await chrome.tabGroups
-          .update(queue.group.id, { collapsed: true })
-          .catch(() => {})
-      }
-      showToast(`Moved to "${queue.group.title || "Unnamed"}"`)
-    }
-    setDraggedTab(null)
-    loadData()
-  }
-
-  const handleDropToUngroup = async () => {
-    if (!draggedTab?.id) return
-    if (draggedTab.groupId !== chrome.tabGroups.TAB_GROUP_ID_NONE) {
-      await chrome.tabs.ungroup(draggedTab.id)
-      showToast("Removed from queue")
-    }
-    setDraggedTab(null)
-    loadData()
-  }
-
   // --- Context Menu Actions ---
   const handleMoveToQueue = async (tab: Tab, targetGroupId: number) => {
     await chrome.tabs.group({ tabIds: tab.id!, groupId: targetGroupId })
@@ -774,21 +719,21 @@ function SidePanel() {
     showToast("Copied URL")
   }
 
-  const getQueueShiftPx = (queueIdx: number): number =>
-    computeDragShift(
-      filteredQueues.map((q) => q.group.id),
-      queueIdx,
-      draggedQueueId,
-      dragOverQueueId,
-      queueDragPosition,
-      draggedQueueHeight || 38
-    )
-
   const ramMb = loadedTabs * 240
-  const isDraggingTab = draggedTab !== null
+  const draggedTabId = activeDrag?.kind === "tab" ? activeDrag.tab?.id ?? null : null
+  const draggedTabHeight = activeDrag?.kind === "tab" ? activeDrag.startRect.height : 0
+  const draggedQueueId = activeDrag?.kind === "queue" ? activeDrag.queue?.group.id ?? null : null
+  const draggedQueueHeight = activeDrag?.kind === "queue" ? activeDrag.startRect.height : 0
   const isDraggingGroupedTab =
-    draggedTab !== null &&
-    draggedTab.groupId !== chrome.tabGroups.TAB_GROUP_ID_NONE
+    activeDrag?.kind === "tab" &&
+    activeDrag.tab !== undefined &&
+    activeDrag.tab.groupId !== chrome.tabGroups.TAB_GROUP_ID_NONE
+
+  // Remove the dragged queue completely from the list while dragging
+  const visibleQueues =
+    draggedQueueId !== null
+      ? filteredQueues.filter((q) => q.group.id !== draggedQueueId)
+      : filteredQueues
 
   return (
     <div className="h-screen flex flex-col bg-background text-foreground font-sans selection:bg-brand/30 overflow-hidden overflow-x-hidden relative">
@@ -862,105 +807,115 @@ function SidePanel() {
                 </div>
               )}
 
-            {filteredQueues.map((queue, queueIdx) => (
-              <QueueItem
-                key={queue.group.id}
-                queue={queue}
-                isDark={isDark}
-                editingGroupId={editingGroupId}
-                editTitle={editTitle}
-                activeTabId={activeTabId}
-                draggedTabId={draggedTab?.id ?? null}
-                draggedTabHeight={draggedTabHeight}
-                dragOverTabId={dragOverTabId}
-                dragPosition={dragPosition}
-                isDraggingTab={isDraggingTab}
-                draggedQueueId={draggedQueueId}
-                queueShiftPx={getQueueShiftPx(queueIdx)}
-                isCollapsed={
-                  hasActiveFilter ? false : collapsedGroupIds.has(queue.group.id)
-                }
-                stickyHeaders={settings.stickyQueueHeaders && !hasActiveFilter}
-                showAudioIndicator={settings.showAudioIndicator}
-                showQueueColorTint={settings.showQueueColorTint}
-                tabViewMode={settings.tabViewMode}
-                searchQuery={searchQuery}
-                tabMemoryMap={tabMemoryMap}
-                pageImageMap={pageImageMap}
-                playbackStateMap={playbackStateMap}
-                fetchTabMemory={fetchTabDetails}
-                closeButtonBehavior={settings.closeButtonBehavior}
-                setEditTitle={setEditTitle}
-                startRename={startRename}
-                saveRename={saveRename}
-                cancelRename={() => setEditingGroupId(null)}
-                toggleCollapse={toggleCollapse}
-                focusQueue={focusQueue}
-                sleepQueue={sleepQueue}
-                toggleQueueMute={toggleQueueMute}
-                sortQueue={sortQueue}
-                changeQueueColor={changeQueueColor}
-                bookmarkWholeQueue={handleBookmarkQueue}
-                archiveQueue={archiveQueue}
-                deleteQueue={deleteQueue}
-                handleQueueDragStart={handleQueueDragStart}
-                handleQueueDragOver={handleQueueDragOver}
-                handleQueueDragLeave={() => setDragOverQueueId(null)}
-                handleQueueDragEnd={() => {
-                  setDraggedQueueId(null)
-                  setDragOverQueueId(null)
-                  resetAutoScroll()
-                }}
-                handleQueueDrop={handleQueueDrop}
-                handleTabDropOnHeader={handleTabDropOnHeader}
-                handleDragStart={handleDragStart}
-                handleDragOver={handleDragOver}
-                handleDragLeave={() => setDragOverTabId(null)}
-                handleDragEnd={() => {
-                  setDraggedTab(null)
-                  setDragOverTabId(null)
-                  resetAutoScroll()
-                }}
-                handleDrop={handleDrop}
-                handleGoToTab={handleGoToTab}
-                handleKeyboardMove={handleKeyboardMove}
-                closeTab={closeTab}
-                unloadTab={unloadTab}
-                toggleMuteTab={toggleMuteTab}
-                togglePlayPauseTab={togglePlayPauseTab}
-                onContextMenu={(e, tab) =>
-                  setContextMenu({ x: e.clientX, y: e.clientY, tab })
-                }
-              />
-            ))}
+            {visibleQueues.map((queue) => {
+              const showBefore =
+                activeDrag?.kind === "queue" &&
+                activeDrag.queueTarget?.groupId === queue.group.id &&
+                activeDrag.queueTarget.position === "before"
+              const showAfter =
+                activeDrag?.kind === "queue" &&
+                activeDrag.queueTarget?.groupId === queue.group.id &&
+                activeDrag.queueTarget.position === "after"
+              const isQueueHeaderTargeted =
+                activeDrag?.kind === "tab" &&
+                activeDrag.tabTarget?.kind === "queue-header" &&
+                activeDrag.tabTarget.groupId === queue.group.id
+
+              return (
+                <Fragment key={queue.group.id}>
+                  {showBefore && (
+                    <div
+                      aria-hidden="true"
+                      style={{ height: `${draggedQueueHeight || 38}px` }}
+                      className="rounded-lg transition-[height] duration-150 ease-out"
+                    />
+                  )}
+                  <QueueItem
+                    queue={queue}
+                    isDark={isDark}
+                    editingGroupId={editingGroupId}
+                    editTitle={editTitle}
+                    activeTabId={activeTabId}
+                    draggedTabId={draggedTabId}
+                    draggedTabHeight={draggedTabHeight}
+                    tabTarget={
+                      activeDrag?.kind === "tab" ? activeDrag.tabTarget : null
+                    }
+                    isQueueHeaderTargeted={isQueueHeaderTargeted}
+                    isCollapsed={
+                      hasActiveFilter
+                        ? false
+                        : collapsedGroupIds.has(queue.group.id)
+                    }
+                    stickyHeaders={
+                      settings.stickyQueueHeaders && !hasActiveFilter
+                    }
+                    showAudioIndicator={settings.showAudioIndicator}
+                    showQueueColorTint={settings.showQueueColorTint}
+                    tabViewMode={settings.tabViewMode}
+                    searchQuery={searchQuery}
+                    tabMemoryMap={tabMemoryMap}
+                    pageImageMap={pageImageMap}
+                    playbackStateMap={playbackStateMap}
+                    fetchTabMemory={fetchTabDetails}
+                    closeButtonBehavior={settings.closeButtonBehavior}
+                    setEditTitle={setEditTitle}
+                    startRename={startRename}
+                    saveRename={saveRename}
+                    cancelRename={() => setEditingGroupId(null)}
+                    toggleCollapse={toggleCollapse}
+                    focusQueue={focusQueue}
+                    sleepQueue={sleepQueue}
+                    toggleQueueMute={toggleQueueMute}
+                    sortQueue={sortQueue}
+                    changeQueueColor={changeQueueColor}
+                    bookmarkWholeQueue={handleBookmarkQueue}
+                    archiveQueue={archiveQueue}
+                    deleteQueue={deleteQueue}
+                    onPointerDownQueueDrag={startQueueDrag}
+                    onPointerDownTabDrag={startTabDrag}
+                    shouldSuppressClick={shouldSuppressClick}
+                    handleGoToTab={handleGoToTab}
+                    handleKeyboardMove={handleKeyboardMove}
+                    closeTab={closeTab}
+                    unloadTab={unloadTab}
+                    toggleMuteTab={toggleMuteTab}
+                    togglePlayPauseTab={togglePlayPauseTab}
+                    onContextMenu={(e, tab) =>
+                      setContextMenu({ x: e.clientX, y: e.clientY, tab })
+                    }
+                  />
+                  {showAfter && (
+                    <div
+                      aria-hidden="true"
+                      style={{ height: `${draggedQueueHeight || 38}px` }}
+                      className="rounded-lg transition-[height] duration-150 ease-out"
+                    />
+                  )}
+                </Fragment>
+              )
+            })}
 
             <UngroupedTabsSection
               tabs={filteredUngrouped}
-              hasQueues={filteredQueues.length > 0}
+              hasQueues={visibleQueues.length > 0}
               isDraggingGroupedTab={isDraggingGroupedTab}
               tabViewMode={settings.tabViewMode}
               searchQuery={searchQuery}
               showAudioIndicator={settings.showAudioIndicator}
               closeButtonBehavior={settings.closeButtonBehavior}
               activeTabId={activeTabId}
-              draggedTabId={draggedTab?.id ?? null}
+              draggedTabId={draggedTabId}
               draggedTabHeight={draggedTabHeight}
-              dragOverTabId={dragOverTabId}
-              dragPosition={dragPosition}
+              tabTarget={
+                activeDrag?.kind === "tab" ? activeDrag.tabTarget : null
+              }
               tabMemoryMap={tabMemoryMap}
               pageImageMap={pageImageMap}
               playbackStateMap={playbackStateMap}
               fetchTabMemory={fetchTabDetails}
-              onDropToUngroup={handleDropToUngroup}
-              handleDragStart={handleDragStart}
-              handleDragOver={handleDragOver}
-              handleDragLeave={() => setDragOverTabId(null)}
-              handleDragEnd={() => {
-                setDraggedTab(null)
-                setDragOverTabId(null)
-                resetAutoScroll()
-              }}
-              handleDrop={handleDrop}
+              onPointerDownTabDrag={startTabDrag}
+              shouldSuppressClick={shouldSuppressClick}
               handleGoToTab={handleGoToTab}
               closeTab={closeTab}
               unloadTab={unloadTab}
@@ -1004,6 +959,62 @@ function SidePanel() {
           />
         </>
       )}
+
+      {/* Floating drag preview following the cursor cleanly (removed from list flow) */}
+      {activeDrag &&
+        createPortal(
+          <div
+            aria-hidden="true"
+            style={{
+              position: "fixed",
+              left: `${activeDrag.startRect.left}px`,
+              top: `${activeDrag.startRect.top}px`,
+              width: `${activeDrag.startRect.width}px`,
+              transform: `translate3d(0, ${activeDrag.deltaY}px, 0)`,
+              pointerEvents: "none",
+              zIndex: 200
+            }}>
+            {activeDrag.kind === "tab" && activeDrag.tab && (
+              <TabItem
+                tab={activeDrag.tab}
+                tabViewMode={settings.tabViewMode}
+                showAudioIndicator={false}
+                closeButtonBehavior={settings.closeButtonBehavior}
+                activeTabId={activeTabId}
+                pageImageUrl={
+                  activeDrag.tab.id ? pageImageMap[activeDrag.tab.id] : undefined
+                }
+                isOverlay
+                handleGoToTab={() => {}}
+                closeTab={() => {}}
+                unloadTab={() => {}}
+                toggleMuteTab={() => {}}
+                togglePlayPauseTab={() => {}}
+                onContextMenu={() => {}}
+              />
+            )}
+            {activeDrag.kind === "queue" && activeDrag.queue && (() => {
+              const palette = getGroupPalette(activeDrag.queue.group.color, isDark)
+              return (
+                <div
+                  style={
+                    settings.showQueueColorTint
+                      ? { backgroundColor: palette.pillBg, color: palette.pillText }
+                      : undefined
+                  }
+                  className="px-2.5 py-1.5 rounded-lg flex items-center justify-between gap-2 shadow-2xl scale-[1.02] border border-border/50 bg-surface-active text-foreground">
+                  <span className="font-semibold truncate text-[12.5px]">
+                    {activeDrag.queue.group.title || "Unnamed"}
+                  </span>
+                  <span className="text-[11px] font-semibold tabular-nums opacity-75">
+                    {activeDrag.queue.tabs.length}
+                  </span>
+                </div>
+              )
+            })()}
+          </div>,
+          document.body
+        )}
 
       {contextMenu && (
         <ContextMenu

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react"
+import React, { Fragment, useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import {
   ArrowUpDown,
@@ -12,9 +12,10 @@ import {
   VolumeX
 } from "lucide-react"
 
+import { TabDropTarget } from "../hooks/usePointerDrag"
 import { CloseButtonBehavior, TabViewMode } from "../lib/settings"
 import { Queue, Tab, TabGroup } from "../lib/types"
-import { computeDragShift, cn, getGroupPalette } from "../lib/utils"
+import { cn, getGroupPalette } from "../lib/utils"
 import { HighlightText } from "./HighlightText"
 import { TabItem } from "./TabItem"
 
@@ -40,11 +41,8 @@ interface QueueItemProps {
   activeTabId: number | null
   draggedTabId: number | null
   draggedTabHeight: number
-  dragOverTabId: number | null
-  dragPosition: "before" | "after"
-  isDraggingTab: boolean
-  draggedQueueId: number | null
-  queueShiftPx?: number
+  tabTarget: TabDropTarget | null
+  isQueueHeaderTargeted: boolean
   isCollapsed: boolean
   stickyHeaders: boolean
   showAudioIndicator: boolean
@@ -69,17 +67,9 @@ interface QueueItemProps {
   bookmarkWholeQueue: (queue: Queue) => void
   archiveQueue: (queue: Queue) => void
   deleteQueue: (queue: Queue) => void
-  handleQueueDragStart: (e: React.DragEvent, queue: Queue) => void
-  handleQueueDragOver: (e: React.DragEvent, queue: Queue) => void
-  handleQueueDragLeave: () => void
-  handleQueueDragEnd: () => void
-  handleQueueDrop: (e: React.DragEvent, queue: Queue) => void
-  handleTabDropOnHeader: (queue: Queue) => void
-  handleDragStart: (e: React.DragEvent, tab: Tab) => void
-  handleDragOver: (e: React.DragEvent, tab: Tab) => void
-  handleDragLeave: () => void
-  handleDragEnd?: () => void
-  handleDrop: (e: React.DragEvent, tab: Tab) => void
+  onPointerDownQueueDrag: (e: React.PointerEvent, queue: Queue) => void
+  onPointerDownTabDrag: (e: React.PointerEvent, tab: Tab) => void
+  shouldSuppressClick: () => boolean
   handleGoToTab: (tab: Tab) => void
   handleKeyboardMove: (tab: Tab, direction: "up" | "down") => void
   closeTab: (tabId: number, e: React.MouseEvent) => void
@@ -87,6 +77,16 @@ interface QueueItemProps {
   toggleMuteTab: (tabId: number, e: React.MouseEvent) => void
   togglePlayPauseTab: (tabId: number, e: React.MouseEvent) => void
   onContextMenu: (e: React.MouseEvent, tab: Tab) => void
+}
+
+function DropSpacer({ height }: { height: number }) {
+  return (
+    <div
+      aria-hidden="true"
+      style={{ height: `${height}px` }}
+      className="rounded-lg transition-[height] duration-150 ease-out motion-reduce:transition-none shrink-0"
+    />
+  )
 }
 
 export function QueueItem({
@@ -97,11 +97,8 @@ export function QueueItem({
   activeTabId,
   draggedTabId,
   draggedTabHeight,
-  dragOverTabId,
-  dragPosition,
-  isDraggingTab,
-  draggedQueueId,
-  queueShiftPx = 0,
+  tabTarget,
+  isQueueHeaderTargeted,
   isCollapsed,
   stickyHeaders,
   showAudioIndicator,
@@ -126,17 +123,9 @@ export function QueueItem({
   bookmarkWholeQueue,
   archiveQueue,
   deleteQueue,
-  handleQueueDragStart,
-  handleQueueDragOver,
-  handleQueueDragLeave,
-  handleQueueDragEnd,
-  handleQueueDrop,
-  handleTabDropOnHeader,
-  handleDragStart,
-  handleDragOver,
-  handleDragLeave,
-  handleDragEnd,
-  handleDrop,
+  onPointerDownQueueDrag,
+  onPointerDownTabDrag,
+  shouldSuppressClick,
   handleGoToTab,
   handleKeyboardMove,
   closeTab,
@@ -146,7 +135,6 @@ export function QueueItem({
   onContextMenu
 }: QueueItemProps) {
   const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null)
-  const [tabOverHeader, setTabOverHeader] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
 
   const palette = getGroupPalette(queue.group.color, isDark)
@@ -156,7 +144,6 @@ export function QueueItem({
     audioTabs.length > 0 && audioTabs.every((t) => t.mutedInfo?.muted)
   const isEditing = editingGroupId === queue.group.id
   const menuOpen = menuPos !== null
-  const isQueueBeingDragged = draggedQueueId === queue.group.id
 
   useEffect(() => {
     if (!menuOpen) return
@@ -207,39 +194,21 @@ export function QueueItem({
       }
     : undefined
 
-  const gapPx = tabViewMode === "detailed" ? 4 : 2
-  const shiftStep = (draggedTabHeight || (tabViewMode === "detailed" ? 44 : 30)) + gapPx
+  // Hide the dragged tab completely from the list
+  const visibleTabs =
+    draggedTabId !== null
+      ? queue.tabs.filter((t) => t.id !== draggedTabId)
+      : queue.tabs
+
+  const spacerHeight = draggedTabHeight || (tabViewMode === "detailed" ? 44 : 32)
 
   return (
-    /* Outer non-transformed section keeps dragOver bounding rect stable */
     <section
       data-queue-id={queue.group.id}
+      data-drag-queue-id={queue.group.id}
       aria-label={`${queue.group.title || "Unnamed"} queue`}
-      onDragOver={(e) => {
-        if (!isDraggingTab && draggedQueueId !== null) {
-          handleQueueDragOver(e, queue)
-        }
-      }}
-      onDragLeave={() => {
-        if (!isDraggingTab) handleQueueDragLeave()
-      }}
-      onDrop={(e) => {
-        if (!isDraggingTab && draggedQueueId !== null) {
-          handleQueueDrop(e, queue)
-        }
-      }}
       className="relative min-w-0 scroll-mt-2">
-      <div
-        style={
-          queueShiftPx !== 0
-            ? { transform: `translateY(${queueShiftPx}px)` }
-            : undefined
-        }
-        className={cn(
-          "transition-transform duration-150 ease-out motion-reduce:transition-none",
-          isQueueBeingDragged && "opacity-30"
-        )}>
-      {/* Opaque sticky pill wrapper — clean text & count only; right-click for actions */}
+      {/* Opaque sticky pill wrapper — right-click for actions, pointer-drag to reorder */}
       <div
         className={cn(
           stickyHeaders
@@ -249,33 +218,15 @@ export function QueueItem({
         <div
           role="button"
           tabIndex={0}
-          draggable={!isEditing}
+          data-drag-queue-header={queue.group.id}
           aria-expanded={!isCollapsed}
           style={pillStyle}
-          onDragStart={(e) => handleQueueDragStart(e, queue)}
-          onDragOver={(e) => {
-            if (isDraggingTab) {
-              e.preventDefault()
-              setTabOverHeader(true)
-            }
-          }}
-          onDragLeave={() => {
-            setTabOverHeader(false)
-          }}
-          onDragEnd={() => {
-            setTabOverHeader(false)
-            handleQueueDragEnd()
-          }}
-          onDrop={(e) => {
-            setTabOverHeader(false)
-            if (isDraggingTab) {
-              e.preventDefault()
-              e.stopPropagation()
-              handleTabDropOnHeader(queue)
-            }
-          }}
+          onPointerDown={
+            isEditing ? undefined : (e) => onPointerDownQueueDrag(e, queue)
+          }
           onClick={() => {
-            if (!isEditing) toggleCollapse(queue)
+            if (isEditing || shouldSuppressClick()) return
+            toggleCollapse(queue)
           }}
           onContextMenu={handleHeaderContextMenu}
           onKeyDown={(e) => {
@@ -286,11 +237,11 @@ export function QueueItem({
             }
           }}
           className={cn(
-            "px-2.5 py-1.5 rounded-lg flex items-center justify-between gap-2 cursor-pointer transition-all motion-reduce:transition-none select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring min-w-0",
+            "px-2.5 py-1.5 rounded-lg flex items-center justify-between gap-2 cursor-pointer transition-all motion-reduce:transition-none select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring min-w-0 touch-none",
             showQueueColorTint
               ? "hover:brightness-95 active:brightness-90"
               : "bg-surface-active text-foreground hover:bg-surface-hover",
-            tabOverHeader && "ring-2 ring-ring"
+            isQueueHeaderTargeted && "ring-2 ring-ring scale-[1.01]"
           )}>
           {/* Left: Title */}
           <div className="flex items-center gap-2 flex-1 min-w-0">
@@ -377,46 +328,47 @@ export function QueueItem({
                 "space-y-0.5 min-w-0",
                 tabViewMode === "detailed" && "space-y-1"
               )}>
-              {queue.tabs.map((tab, idx) => (
-                <TabItem
-                  key={tab.id}
-                  tab={tab}
-                  tabViewMode={tabViewMode}
-                  showAudioIndicator={showAudioIndicator}
-                  closeButtonBehavior={closeButtonBehavior}
-                  realMemoryMb={tabMemoryMap[tab.id!]}
-                  pageImageUrl={pageImageMap[tab.id!]}
-                  isPlayingOverride={playbackStateMap[tab.id!]}
-                  searchQuery={searchQuery}
-                  shiftPx={computeDragShift(
-                    queue.tabs.map((t) => t.id),
-                    idx,
-                    draggedTabId,
-                    dragOverTabId,
-                    dragPosition,
-                    shiftStep
-                  )}
-                  isBeingDragged={draggedTabId === tab.id}
-                  onHoverTab={() => fetchTabMemory(tab.id!)}
-                  activeTabId={activeTabId}
-                  handleDragStart={handleDragStart}
-                  handleDragOver={handleDragOver}
-                  handleDragLeave={handleDragLeave}
-                  handleDragEnd={handleDragEnd}
-                  handleDrop={handleDrop}
-                  handleGoToTab={handleGoToTab}
-                  handleKeyboardMove={handleKeyboardMove}
-                  closeTab={closeTab}
-                  unloadTab={unloadTab}
-                  toggleMuteTab={toggleMuteTab}
-                  togglePlayPauseTab={togglePlayPauseTab}
-                  onContextMenu={onContextMenu}
-                />
-              ))}
+              {visibleTabs.map((tab) => {
+                const showBefore =
+                  tabTarget?.kind === "tab" &&
+                  tabTarget.tabId === tab.id &&
+                  tabTarget.position === "before"
+                const showAfter =
+                  tabTarget?.kind === "tab" &&
+                  tabTarget.tabId === tab.id &&
+                  tabTarget.position === "after"
+
+                return (
+                  <Fragment key={tab.id}>
+                    {showBefore && <DropSpacer height={spacerHeight} />}
+                    <TabItem
+                      tab={tab}
+                      tabViewMode={tabViewMode}
+                      showAudioIndicator={showAudioIndicator}
+                      closeButtonBehavior={closeButtonBehavior}
+                      realMemoryMb={tabMemoryMap[tab.id!]}
+                      pageImageUrl={pageImageMap[tab.id!]}
+                      isPlayingOverride={playbackStateMap[tab.id!]}
+                      searchQuery={searchQuery}
+                      onHoverTab={() => fetchTabMemory(tab.id!)}
+                      activeTabId={activeTabId}
+                      onPointerDownDrag={onPointerDownTabDrag}
+                      shouldSuppressClick={shouldSuppressClick}
+                      handleGoToTab={handleGoToTab}
+                      handleKeyboardMove={handleKeyboardMove}
+                      closeTab={closeTab}
+                      unloadTab={unloadTab}
+                      toggleMuteTab={toggleMuteTab}
+                      togglePlayPauseTab={togglePlayPauseTab}
+                      onContextMenu={onContextMenu}
+                    />
+                    {showAfter && <DropSpacer height={spacerHeight} />}
+                  </Fragment>
+                )
+              })}
             </div>
           </div>
         </div>
-      </div>
       </div>
 
       {/* Portal queue actions menu (right-click on pill) */}

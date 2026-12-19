@@ -155,38 +155,6 @@ export function formatRam(mb: number): string {
   return `~${mb} MB`
 }
 
-export function computeDragShift(
-  ids: (number | undefined)[],
-  itemIdx: number,
-  draggedId: number | null,
-  dragOverId: number | null,
-  position: "before" | "after",
-  stepPx: number
-): number {
-  if (draggedId === null || dragOverId === null) return 0
-  const targetIdx = ids.indexOf(dragOverId)
-  if (targetIdx === -1) return 0
-
-  const srcIdx = ids.indexOf(draggedId)
-  const insertSlot = targetIdx + (position === "after" ? 1 : 0)
-
-  if (srcIdx === -1) {
-    // Dragging from another list: push items at/after slot down
-    return itemIdx >= insertSlot ? stepPx : 0
-  }
-
-  // Same-list reorder: move the dragged item's placeholder to its target slot
-  const destIdx = insertSlot > srcIdx ? insertSlot - 1 : insertSlot
-  if (itemIdx === srcIdx) {
-    return (destIdx - srcIdx) * stepPx
-  }
-
-  if (destIdx > srcIdx) {
-    return itemIdx > srcIdx && itemIdx <= destIdx ? -stepPx : 0
-  }
-  return itemIdx >= destIdx && itemIdx < srcIdx ? stepPx : 0
-}
-
 export function debounce<T extends (...args: any[]) => void>(
   fn: T,
   waitMs: number

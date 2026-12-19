@@ -38,14 +38,10 @@ interface TabItemProps {
   pageImageUrl?: string
   isPlayingOverride?: boolean
   searchQuery?: string
-  shiftPx?: number
-  isBeingDragged?: boolean
+  isOverlay?: boolean
   onHoverTab?: () => void
-  handleDragStart: (e: React.DragEvent, tab: Tab) => void
-  handleDragOver: (e: React.DragEvent, tab: Tab) => void
-  handleDragLeave: () => void
-  handleDragEnd?: () => void
-  handleDrop: (e: React.DragEvent, tab: Tab) => void
+  onPointerDownDrag?: (e: React.PointerEvent, tab: Tab) => void
+  shouldSuppressClick?: () => boolean
   handleGoToTab: (tab: Tab) => void
   handleKeyboardMove?: (tab: Tab, direction: "up" | "down") => void
   closeTab: (tabId: number, e: React.MouseEvent) => void
@@ -65,14 +61,10 @@ export function TabItem({
   pageImageUrl,
   isPlayingOverride,
   searchQuery = "",
-  shiftPx = 0,
-  isBeingDragged = false,
+  isOverlay = false,
   onHoverTab,
-  handleDragStart,
-  handleDragOver,
-  handleDragLeave,
-  handleDragEnd,
-  handleDrop,
+  onPointerDownDrag,
+  shouldSuppressClick,
   handleGoToTab,
   handleKeyboardMove,
   closeTab,
@@ -140,6 +132,7 @@ export function TabItem({
               src={getThumbnailUrl(videoId)}
               alt=""
               loading="lazy"
+              draggable={false}
               onError={() => setThumbFailed(true)}
               className={cn(
                 "w-full h-full object-cover transition-opacity motion-reduce:transition-none",
@@ -167,6 +160,7 @@ export function TabItem({
                 src={pageImageUrl}
                 alt=""
                 loading="lazy"
+                draggable={false}
                 referrerPolicy="no-referrer"
                 onError={() => setPageImgFailed(true)}
                 className={cn(
@@ -195,6 +189,7 @@ export function TabItem({
               src={pageImageUrl}
               alt=""
               loading="lazy"
+              draggable={false}
               referrerPolicy="no-referrer"
               onError={() => setPageImgFailed(true)}
               className={cn(
@@ -266,7 +261,6 @@ export function TabItem({
       )
     }
 
-    // Home & general youtube.com pages: YouTube red card with white play center
     return (
       <div
         className={cn(
@@ -279,44 +273,43 @@ export function TabItem({
   }
 
   return (
-    /* Outer non-transformed hit slot prevents dragOver bounding-rect oscillation */
     <div
-      role="listitem"
-      onDragOver={(e) => {
-        e.stopPropagation()
-        handleDragOver(e, tab)
-      }}
-      onDragLeave={handleDragLeave}
-      onDrop={(e) => {
-        e.stopPropagation()
-        handleDrop(e, tab)
-      }}
+      role={isOverlay ? undefined : "listitem"}
+      data-drag-tab-id={isOverlay ? undefined : tab.id}
+      data-drag-tab-group-id={isOverlay ? undefined : tab.groupId}
       className="relative min-w-0">
       <div
-        role="button"
-        tabIndex={0}
-        draggable
+        role={isOverlay ? undefined : "button"}
+        tabIndex={isOverlay ? undefined : 0}
         aria-label={`${displayTitle}. ${memoryText}`}
         aria-current={isActive ? "true" : undefined}
-        onDragStart={(e) => {
-          e.stopPropagation()
-          handleDragStart(e, tab)
-        }}
-        onDragEnd={handleDragEnd}
-        onClick={() => handleGoToTab(tab)}
-        onKeyDown={handleKeyDown}
-        onMouseEnter={onHoverTab}
-        onContextMenu={(e) => {
-          e.preventDefault()
-          onContextMenu(e, tab)
-        }}
-        style={
-          shiftPx !== 0 ? { transform: `translateY(${shiftPx}px)` } : undefined
+        onPointerDown={
+          isOverlay || !onPointerDownDrag
+            ? undefined
+            : (e) => onPointerDownDrag(e, tab)
+        }
+        onClick={
+          isOverlay
+            ? undefined
+            : () => {
+                if (shouldSuppressClick?.()) return
+                handleGoToTab(tab)
+              }
+        }
+        onKeyDown={isOverlay ? undefined : handleKeyDown}
+        onMouseEnter={isOverlay ? undefined : onHoverTab}
+        onContextMenu={
+          isOverlay
+            ? undefined
+            : (e) => {
+                e.preventDefault()
+                onContextMenu(e, tab)
+              }
         }
         className={cn(
-          "group relative flex items-center justify-between gap-2 rounded-lg transition-transform duration-150 ease-out motion-reduce:transition-none cursor-pointer select-none min-w-0 overflow-hidden px-2 py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-          isBeingDragged
-            ? "opacity-25 border border-dashed border-border bg-surface-hover/30"
+          "group relative flex items-center justify-between gap-2 rounded-lg transition-colors motion-reduce:transition-none cursor-pointer select-none min-w-0 overflow-hidden px-2 py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch-none",
+          isOverlay
+            ? "bg-popover border border-border shadow-2xl scale-[1.02] cursor-grabbing"
             : isActive
               ? "bg-surface-active text-foreground"
               : "hover:bg-surface-hover"
@@ -329,6 +322,7 @@ export function TabItem({
             <img
               src={pageImageUrl}
               alt=""
+              draggable={false}
               referrerPolicy="no-referrer"
               onError={() => setPageImgFailed(true)}
               className={cn(
@@ -346,6 +340,7 @@ export function TabItem({
                   : tab.favIconUrl || YT_FAVICON_FALLBACK
               }
               alt=""
+              draggable={false}
               onError={() => setFaviconFailed(true)}
               className={cn(
                 "w-4 h-4 shrink-0 rounded-[3px] transition-opacity motion-reduce:transition-none",
@@ -374,77 +369,79 @@ export function TabItem({
         </div>
 
         {/* Right Controls */}
-        <div className="flex items-center gap-0.5 shrink-0">
-          {!isAsleep && videoId && (
+        {!isOverlay && (
+          <div className="flex items-center gap-0.5 shrink-0">
+            {!isAsleep && videoId && (
+              <button
+                type="button"
+                onClick={(e) => togglePlayPauseTab(tab.id!, e)}
+                aria-label={isVideoPlaying ? "Pause video" : "Play video"}
+                className={cn(
+                  "p-1 rounded-md hover:bg-background/60 text-foreground transition-all motion-reduce:transition-none focus-visible:opacity-100 focus-visible:pointer-events-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  isVideoPlaying
+                    ? "opacity-90"
+                    : "opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto"
+                )}
+                title={isVideoPlaying ? "Pause" : "Play"}>
+                {isVideoPlaying ? (
+                  <Pause size={12.5} strokeWidth={1.85} aria-hidden="true" />
+                ) : (
+                  <Play size={12.5} strokeWidth={1.85} aria-hidden="true" />
+                )}
+              </button>
+            )}
+
+            {showAudioIndicator && (tab.audible || isMuted) && (
+              <button
+                type="button"
+                onClick={(e) => toggleMuteTab(tab.id!, e)}
+                aria-label={isMuted ? "Unmute tab" : "Mute tab"}
+                aria-pressed={isMuted}
+                className="p-1 rounded-md hover:bg-background/60 transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                title={
+                  isMuted ? "Muted — Click to unmute" : "Playing — Click to mute"
+                }>
+                {isMuted ? (
+                  <VolumeX
+                    size={13}
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                    className="text-rose-400"
+                  />
+                ) : (
+                  <Volume2
+                    size={13}
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                    className="text-foreground"
+                  />
+                )}
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={(e) => togglePlayPauseTab(tab.id!, e)}
-              aria-label={isVideoPlaying ? "Pause video" : "Play video"}
+              onClick={handleSingleButtonClick}
+              aria-label={shouldUnloadFirst ? "Unload tab" : "Close tab"}
               className={cn(
-                "p-1 rounded-md hover:bg-background/60 text-foreground transition-all motion-reduce:transition-none focus-visible:opacity-100 focus-visible:pointer-events-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                isVideoPlaying
-                  ? "opacity-90"
-                  : "opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto"
+                "p-1 rounded-md opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto transition-opacity motion-reduce:transition-none hover:bg-background/60 focus-visible:opacity-100 focus-visible:pointer-events-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                shouldUnloadFirst
+                  ? "text-foreground"
+                  : "text-muted-foreground hover:text-foreground"
               )}
-              title={isVideoPlaying ? "Pause" : "Play"}>
-              {isVideoPlaying ? (
-                <Pause size={12.5} strokeWidth={1.85} aria-hidden="true" />
-              ) : (
-                <Play size={12.5} strokeWidth={1.85} aria-hidden="true" />
-              )}
-            </button>
-          )}
-
-          {showAudioIndicator && (tab.audible || isMuted) && (
-            <button
-              type="button"
-              onClick={(e) => toggleMuteTab(tab.id!, e)}
-              aria-label={isMuted ? "Unmute tab" : "Mute tab"}
-              aria-pressed={isMuted}
-              className="p-1 rounded-md hover:bg-background/60 transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               title={
-                isMuted ? "Muted — Click to unmute" : "Playing — Click to mute"
+                shouldUnloadFirst
+                  ? "Sleep tab (click again to close)"
+                  : "Close tab"
               }>
-              {isMuted ? (
-                <VolumeX
-                  size={13}
-                  strokeWidth={1.75}
-                  aria-hidden="true"
-                  className="text-rose-400"
-                />
+              {shouldUnloadFirst ? (
+                <Moon size={12.5} strokeWidth={1.75} aria-hidden="true" />
               ) : (
-                <Volume2
-                  size={13}
-                  strokeWidth={1.75}
-                  aria-hidden="true"
-                  className="text-foreground"
-                />
+                <X size={13} strokeWidth={1.75} aria-hidden="true" />
               )}
             </button>
-          )}
-
-          <button
-            type="button"
-            onClick={handleSingleButtonClick}
-            aria-label={shouldUnloadFirst ? "Unload tab" : "Close tab"}
-            className={cn(
-              "p-1 rounded-md opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto transition-opacity motion-reduce:transition-none hover:bg-background/60 focus-visible:opacity-100 focus-visible:pointer-events-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              shouldUnloadFirst
-                ? "text-foreground"
-                : "text-muted-foreground hover:text-foreground"
-            )}
-            title={
-              shouldUnloadFirst
-                ? "Sleep tab (click again to close)"
-                : "Close tab"
-            }>
-            {shouldUnloadFirst ? (
-              <Moon size={12.5} strokeWidth={1.75} aria-hidden="true" />
-            ) : (
-              <X size={13} strokeWidth={1.75} aria-hidden="true" />
-            )}
-          </button>
-        </div>
+          </div>
+        )}
       </div>
     </div>
   )
