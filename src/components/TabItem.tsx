@@ -173,13 +173,6 @@ export function TabItem({
                   className="text-muted-foreground"
                 />
               )}
-              {isAsleep && (
-                <span
-                  aria-hidden="true"
-                  className="absolute bottom-0.5 right-0.5 bg-background/90 text-muted-foreground rounded px-0.5 py-px">
-                  <Moon size={8} strokeWidth={2} />
-                </span>
-              )}
             </div>
           ) : (
             <img
@@ -214,17 +207,10 @@ export function TabItem({
               {displayTitle}
             </span>
 
-            {tabViewMode === "detailed" && (
+            {tabViewMode === "detailed" && !isAsleep && (
               <div className="flex items-center gap-1.5 mt-0.5 text-[10.5px] text-muted-foreground tabular-nums">
-                {isAsleep ? (
-                  <span className="inline-flex items-center gap-0.5">
-                    <Moon size={9} strokeWidth={1.75} aria-hidden="true" />
-                    Asleep
-                  </span>
-                ) : isPlaying ? (
-                  <span className="text-foreground font-medium">
-                    Playing
-                  </span>
+                {isPlaying ? (
+                  <span className="text-foreground font-medium">Playing</span>
                 ) : (
                   <span>{realMemoryMb ? `${realMemoryMb} MB` : "Active"}</span>
                 )}
