@@ -200,18 +200,34 @@ function markTabAsUsed(tabId: number): void {
 }
 
 // Handle RAM manager
+let manageRamTimer: ReturnType<typeof setTimeout> | null = null
+
+function scheduleManageRam(): void {
+  if (manageRamTimer) clearTimeout(manageRamTimer)
+  manageRamTimer = setTimeout(() => {
+    manageRamTimer = null
+    void manageRam()
+  }, 150)
+}
+
 async function manageRam(): Promise<void> {
   const settings = await getCachedSettings()
 
   const allTabs = await chrome.tabs.query({ url: "*://*.youtube.com/*" })
   const activeTabs = allTabs.filter((t) => !t.discarded)
 
-  const activeTabIds = new Set(activeTabs.map((t) => t.id))
-  lruTabs = lruTabs.filter((id) => activeTabIds.has(id))
+  const activeTabById = new Map<number, chrome.tabs.Tab>()
+  for (const tab of activeTabs) {
+    if (tab.id !== undefined) activeTabById.set(tab.id, tab)
+  }
+
+  lruTabs = lruTabs.filter((id) => activeTabById.has(id))
+  const lruSet = new Set(lruTabs)
 
   for (const tab of activeTabs) {
-    if (tab.id && !lruTabs.includes(tab.id)) {
+    if (tab.id !== undefined && !lruSet.has(tab.id)) {
       lruTabs.unshift(tab.id)
+      lruSet.add(tab.id)
     }
   }
 
@@ -221,7 +237,7 @@ async function manageRam(): Promise<void> {
       lruTabs.length - settings.maxActiveTabs
     )
     for (const tabId of tabsToDiscard) {
-      const tab = activeTabs.find((t) => t.id === tabId)
+      const tab = activeTabById.get(tabId)
       if (tab && !tab.active) {
         chrome.tabs.discard(tabId).catch(() => {})
         removeTabFromLru(tabId)
@@ -242,7 +258,7 @@ chrome.tabs.onActivated.addListener(async (activeInfo) => {
     if (tab.url?.includes("youtube.com")) {
       markTabAsUsed(activeInfo.tabId)
     }
-    manageRam()
+    scheduleManageRam()
   } catch {
     // Ignore if tab was closed
   }
@@ -342,7 +358,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
     if (changeInfo.status === "complete" && !tab.discarded) {
       indexTabVideo(tabId, tabUrl)
       markTabAsUsed(tabId)
-      manageRam()
+      scheduleManageRam()
     }
   }
 })
@@ -434,7 +450,7 @@ chrome.runtime.onInstalled.addListener(() => {
   if (chrome.sidePanel && chrome.sidePanel.setPanelBehavior) {
     chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true })
   }
-  refreshContextMenus()
+  refreshContextMenus(true)
 })
 
 // Toggle sidebar in Firefox when toolbar action icon is clicked
@@ -449,53 +465,109 @@ chrome.action?.onClicked?.addListener(async () => {
   }
 })
 
-async function refreshContextMenus(): Promise<void> {
+let menuRefreshTimer: ReturnType<typeof setTimeout> | null = null
+let menuRefreshInFlight = false
+let menuRefreshQueued = false
+let lastMenuSignature = ""
+
+function createMenuItem(props: chrome.contextMenus.CreateProperties): void {
+  chrome.contextMenus.create(props, () => {
+    // Consume lastError so rapid tabGroup churn never logs unchecked runtime errors
+    void chrome.runtime.lastError
+  })
+}
+
+function removeAllMenus(): Promise<void> {
+  return new Promise((resolve) => {
+    chrome.contextMenus.removeAll(() => {
+      void chrome.runtime.lastError
+      resolve()
+    })
+  })
+}
+
+function scheduleContextMenuRefresh(): void {
+  if (menuRefreshTimer) clearTimeout(menuRefreshTimer)
+  menuRefreshTimer = setTimeout(() => {
+    menuRefreshTimer = null
+    void refreshContextMenus()
+  }, 250)
+}
+
+async function refreshContextMenus(force = false): Promise<void> {
   if (!chrome.tabGroups || !chrome.contextMenus) return
-  const groups = await chrome.tabGroups.query({})
-  chrome.contextMenus.removeAll(() => {
-    chrome.contextMenus.create({
+  if (menuRefreshInFlight) {
+    menuRefreshQueued = true
+    return
+  }
+
+  menuRefreshInFlight = true
+  try {
+    const [groups, ytTabs] = await Promise.all([
+      chrome.tabGroups.query({}),
+      chrome.tabs.query({ url: "*://*.youtube.com/*" })
+    ])
+
+    const noneGroupId = chrome.tabGroups?.TAB_GROUP_ID_NONE ?? -1
+    const activeGroupIds = new Set<number>()
+    for (const tab of ytTabs) {
+      if (tab.groupId !== noneGroupId) activeGroupIds.add(tab.groupId)
+    }
+
+    const menuGroups = groups.filter((g) => activeGroupIds.has(g.id))
+    const signature = menuGroups
+      .map((g) => `${g.id}:${g.title || ""}:${g.color || ""}`)
+      .sort()
+      .join("|")
+
+    // Skip removeAll+recreate when only collapse state changed (huge win at 800+ tabs)
+    if (!force && signature === lastMenuSignature) return
+    lastMenuSignature = signature
+
+    await removeAllMenus()
+
+    createMenuItem({
       id: "youtube-queues-root",
       title: "Open in YouTube Queue",
       contexts: ["link"],
       documentUrlPatterns: ["*://*/*"]
     })
-    chrome.contextMenus.create({
+    createMenuItem({
       id: "queue-new",
       parentId: "youtube-queues-root",
       title: "Create New Queue",
       contexts: ["link"]
     })
-    chrome.contextMenus.create({
+    createMenuItem({
       id: "queue-playlist",
       parentId: "youtube-queues-root",
       title: "Open Playlist as Queue",
       contexts: ["link"]
     })
 
-    chrome.tabs.query({ url: "*://*.youtube.com/*" }, (tabs) => {
-      const noneGroupId = chrome.tabGroups?.TAB_GROUP_ID_NONE ?? -1
-      const groupIds = new Set(
-        tabs.filter((t) => t.groupId !== noneGroupId).map((t) => t.groupId)
-      )
-      for (const groupId of groupIds) {
-        const group = groups.find((g) => g.id === groupId)
-        if (group) {
-          chrome.contextMenus.create({
-            id: `queue-${group.id}`,
-            parentId: "youtube-queues-root",
-            title: `Queue: ${group.title || group.color}`,
-            contexts: ["link"]
-          })
-        }
-      }
-    })
-  })
+    for (const group of menuGroups) {
+      createMenuItem({
+        id: `queue-${group.id}`,
+        parentId: "youtube-queues-root",
+        title: `Queue: ${group.title || group.color}`,
+        contexts: ["link"]
+      })
+    }
+  } catch {
+    // Ignore transient Chrome API errors during shutdown/reload
+  } finally {
+    menuRefreshInFlight = false
+    if (menuRefreshQueued) {
+      menuRefreshQueued = false
+      scheduleContextMenuRefresh()
+    }
+  }
 }
 
 if (chrome.tabGroups) {
-  chrome.tabGroups.onUpdated?.addListener(() => refreshContextMenus())
-  chrome.tabGroups.onCreated?.addListener(() => refreshContextMenus())
-  chrome.tabGroups.onRemoved?.addListener(() => refreshContextMenus())
+  chrome.tabGroups.onUpdated?.addListener(() => scheduleContextMenuRefresh())
+  chrome.tabGroups.onCreated?.addListener(() => scheduleContextMenuRefresh())
+  chrome.tabGroups.onRemoved?.addListener(() => scheduleContextMenuRefresh())
 }
 
 async function cacheVideoTitles(

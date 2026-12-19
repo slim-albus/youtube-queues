@@ -363,7 +363,10 @@ function SidePanel() {
   const sortQueue = useCallback(
     async (queue: Queue, mode: QueueSortMode) => {
       if (queue.tabs.length < 2) return
-      const baseIndex = Math.min(...queue.tabs.map((t) => t.index))
+      let baseIndex = queue.tabs[0].index
+      for (let i = 1; i < queue.tabs.length; i++) {
+        if (queue.tabs[i].index < baseIndex) baseIndex = queue.tabs[i].index
+      }
       const sorted = [...queue.tabs]
 
       if (mode === "title") {
@@ -441,13 +444,15 @@ function SidePanel() {
       shouldCollapse ? new Set(currentQueues.map((q) => q.group.id)) : new Set()
     )
     if (!s.keepBrowserGroupsCollapsed && s.openBrowserGroupOnExpand) {
-      await Promise.all(
-        currentQueues.map((q) =>
-          chrome.tabGroups
-            .update(q.group.id, { collapsed: shouldCollapse })
-            .catch(() => {})
+      setTimeout(() => {
+        void Promise.all(
+          currentQueues.map((q) =>
+            chrome.tabGroups
+              .update(q.group.id, { collapsed: shouldCollapse })
+              .catch(() => {})
+          )
         )
-      )
+      }, 0)
     }
     showToast(shouldCollapse ? "Collapsed all queues" : "Expanded all queues")
   }, [setCollapsedGroupIds, showToast])
@@ -535,18 +540,18 @@ function SidePanel() {
         return next
       })
 
-      try {
+      setTimeout(() => {
         const s = settingsRef.current
         if (s.keepBrowserGroupsCollapsed) {
-          await chrome.tabGroups.update(queue.group.id, { collapsed: true })
+          chrome.tabGroups
+            .update(queue.group.id, { collapsed: true })
+            .catch(() => {})
         } else if (s.openBrowserGroupOnExpand) {
-          await chrome.tabGroups.update(queue.group.id, {
-            collapsed: isNowCollapsed
-          })
+          chrome.tabGroups
+            .update(queue.group.id, { collapsed: isNowCollapsed })
+            .catch(() => {})
         }
-      } catch {
-        // Group may have been removed
-      }
+      }, 0)
     },
     [setCollapsedGroupIds]
   )
@@ -746,8 +751,17 @@ function SidePanel() {
       e.preventDefault()
       e.dataTransfer.dropEffect = "move"
       const rect = e.currentTarget.getBoundingClientRect()
-      const pos: "before" | "after" =
-        e.clientY < rect.top + rect.height / 2 ? "before" : "after"
+      const containerRect = scrollContainerRef.current?.getBoundingClientRect()
+      // Use the visible slice of the queue so dragging over an expanded 800-tab queue
+      // still flips to "after" in the bottom half of the viewport
+      const visTop = containerRect
+        ? Math.max(rect.top, containerRect.top)
+        : rect.top
+      const visBottom = containerRect
+        ? Math.min(rect.bottom, containerRect.bottom)
+        : rect.bottom
+      const midY = visBottom > visTop ? (visTop + visBottom) / 2 : rect.top + rect.height / 2
+      const pos: "before" | "after" = e.clientY < midY ? "before" : "after"
       if (
         dragOverQueueIdRef.current !== queue.group.id ||
         dragQueuePositionRef.current !== pos
@@ -771,27 +785,107 @@ function SidePanel() {
 
       if (srcId === null || srcId === targetQueue.group.id) return
       const draggedQueue = queuesRef.current.find((q) => q.group.id === srcId)
-      if (!draggedQueue?.tabs.length || !targetQueue.tabs.length) return
+      if (!draggedQueue) return
 
-      const srcFirst = Math.min(...draggedQueue.tabs.map((t) => t.index))
-      const srcLen = draggedQueue.tabs.length
-      const dstFirst = Math.min(...targetQueue.tabs.map((t) => t.index))
-      const dstLast = Math.max(...targetQueue.tabs.map((t) => t.index))
-
-      const targetIndex =
-        srcFirst < dstFirst
-          ? pos === "before"
-            ? Math.max(0, dstFirst - srcLen)
-            : Math.max(0, dstLast - srcLen + 1)
-          : pos === "before"
-            ? dstFirst
-            : dstLast + 1
+      const srcWindowId = draggedQueue.group.windowId
+      const dstWindowId = targetQueue.group.windowId
+      const sameWindow = srcWindowId === dstWindowId
 
       try {
-        await chrome.tabGroups.move(draggedQueue.group.id, { index: targetIndex })
+        // Query real Chrome tabs (not only YouTube-filtered tabs) so mixed groups,
+        // pinned tabs, and end-of-window moves never land mid-group or out of bounds.
+        const [dstWindowTabs, srcTabs, dstTabs] = await Promise.all([
+          chrome.tabs.query({ windowId: dstWindowId }),
+          chrome.tabs.query({ groupId: srcId }),
+          chrome.tabs.query({ groupId: targetQueue.group.id })
+        ])
+
+        if (srcTabs.length === 0 || dstTabs.length === 0) return
+
+        let srcFirst = srcTabs[0].index
+        for (let i = 1; i < srcTabs.length; i++) {
+          if (srcTabs[i].index < srcFirst) srcFirst = srcTabs[i].index
+        }
+        let dstFirst = dstTabs[0].index
+        let dstLast = dstTabs[0].index
+        for (let i = 1; i < dstTabs.length; i++) {
+          const idx = dstTabs[i].index
+          if (idx < dstFirst) dstFirst = idx
+          if (idx > dstLast) dstLast = idx
+        }
+
+        const pinnedCount = dstWindowTabs.reduce(
+          (count, t) => count + (t.pinned ? 1 : 0),
+          0
+        )
+
+        let targetIndex: number
+        if (pos === "after" && dstLast >= dstWindowTabs.length - 1) {
+          targetIndex = -1
+        } else if (sameWindow && srcFirst < dstFirst) {
+          targetIndex =
+            pos === "before"
+              ? Math.max(pinnedCount, dstFirst - srcTabs.length)
+              : Math.max(pinnedCount, dstLast + 1 - srcTabs.length)
+        } else {
+          targetIndex =
+            pos === "before"
+              ? Math.max(pinnedCount, dstFirst)
+              : Math.max(pinnedCount, dstLast + 1)
+        }
+
+        const moveProps: chrome.tabGroups.MoveProperties = sameWindow
+          ? { index: targetIndex }
+          : { windowId: dstWindowId, index: targetIndex }
+
+        await chrome.tabGroups.move(srcId, moveProps)
         showToast(`Moved "${draggedQueue.group.title || "Unnamed"}"`)
         loadData()
-      } catch {
+      } catch (err) {
+        console.warn("[YTQ] Queue reorder failed:", err)
+        showToast("Couldn't reorder queue")
+      }
+    },
+    [clearDragState, resetAutoScroll, showToast, loadData]
+  )
+
+  const handleMainQueueDragOver = useCallback((e: React.DragEvent) => {
+    const srcId = draggedQueueIdRef.current
+    if (srcId === null) return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = "move"
+    const currentQueues = queuesRef.current
+    const lastQueue = currentQueues[currentQueues.length - 1]
+    if (!lastQueue || lastQueue.group.id === srcId) return
+    if (
+      dragOverQueueIdRef.current !== lastQueue.group.id ||
+      dragQueuePositionRef.current !== "after"
+    ) {
+      dragOverQueueIdRef.current = lastQueue.group.id
+      dragQueuePositionRef.current = "after"
+      setDragOverQueueId(lastQueue.group.id)
+      setDragQueuePosition("after")
+    }
+  }, [])
+
+  const handleMainQueueDrop = useCallback(
+    async (e: React.DragEvent) => {
+      const srcId = draggedQueueIdRef.current
+      if (srcId === null) return
+      e.preventDefault()
+      clearDragState()
+      resetAutoScroll()
+
+      const currentQueues = queuesRef.current
+      const lastQueue = currentQueues[currentQueues.length - 1]
+      const draggedQueue = currentQueues.find((q) => q.group.id === srcId)
+      if (!draggedQueue || !lastQueue || lastQueue.group.id === srcId) return
+      try {
+        await chrome.tabGroups.move(srcId, { index: -1 })
+        showToast(`Moved "${draggedQueue.group.title || "Unnamed"}"`)
+        loadData()
+      } catch (err) {
+        console.warn("[YTQ] Move queue to end failed:", err)
         showToast("Couldn't reorder queue")
       }
     },
@@ -1033,6 +1127,8 @@ function SidePanel() {
         <>
           <main
             ref={scrollContainerRef}
+            onDragOver={handleMainQueueDragOver}
+            onDrop={handleMainQueueDrop}
             className="ytq-view-in flex-1 overflow-y-auto overflow-x-hidden px-2 pt-0 pb-2 relative min-w-0">
             {queues.length === 0 && ungroupedTabs.length === 0 && (
               <div className="flex flex-col items-center justify-center text-center py-12 px-4 text-muted-foreground space-y-2">

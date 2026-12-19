@@ -488,8 +488,12 @@ export function useQueuesData() {
     }
 
     if (playbackToProbe.length > 0) {
+      const probeBatch = playbackToProbe.slice(0, 20)
+      for (let i = 20; i < playbackToProbe.length; i++) {
+        probedPlaybackIdsRef.current.delete(playbackToProbe[i])
+      }
       Promise.all(
-        playbackToProbe.map(async (id) => {
+        probeBatch.map(async (id) => {
           try {
             const res = await chrome.tabs.sendMessage(id, {
               action: "getPlaybackState"

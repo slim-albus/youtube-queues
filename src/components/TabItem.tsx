@@ -14,6 +14,7 @@ import {
   X
 } from "lucide-react"
 
+import { extractPlaylistId } from "../lib/playlist"
 import { CloseButtonBehavior, TabViewMode } from "../lib/settings"
 import { Tab } from "../lib/types"
 import {
@@ -105,6 +106,8 @@ export const TabItem = memo(function TabItem({
       : cleanVideoTitle(tab.title)
   const videoId = extractVideoId(targetUrl)
   const pageType = getYoutubePageType(targetUrl)
+  const isPlaylist =
+    pageType === "playlist" || Boolean(extractPlaylistId(targetUrl))
   const showVideoThumb = pageType === "video" && videoId && !thumbFailed
 
   const memoryText = isAsleep
@@ -112,6 +115,9 @@ export const TabItem = memo(function TabItem({
     : realMemoryMb
       ? `${realMemoryMb} MB RAM (Active)`
       : "~240 MB RAM (Active)"
+  const tooltipText = isPlaylist
+    ? `${displayTitle} • Playlist • ${memoryText}`
+    : `${displayTitle} • ${memoryText}`
 
   const shouldUnloadFirst =
     !isAsleep && closeButtonBehavior === "unload_then_close"
@@ -166,6 +172,14 @@ export const TabItem = memo(function TabItem({
               className="text-muted-foreground"
             />
           )}
+          {isPlaylist && (
+            <span
+              aria-hidden="true"
+              title="Playlist"
+              className="pointer-events-none absolute bottom-0.5 right-0.5 rounded-[3px] bg-black/80 p-[2px] text-white flex items-center justify-center">
+              <ListVideo size={9.5} strokeWidth={2.2} />
+            </span>
+          )}
         </div>
       )
     }
@@ -204,18 +218,26 @@ export const TabItem = memo(function TabItem({
       return (
         <div className="relative w-14 h-8 rounded overflow-hidden shrink-0 bg-card border border-border flex items-center justify-center">
           {pageImageUrl && !pageImgFailed ? (
-            <img
-              src={pageImageUrl}
-              alt=""
-              loading="lazy"
-              decoding="async"
-              referrerPolicy="no-referrer"
-              onError={() => setPageImgFailed(true)}
-              className={cn(
-                "w-full h-full object-cover transition-opacity motion-reduce:transition-none",
-                dimClass
-              )}
-            />
+            <>
+              <img
+                src={pageImageUrl}
+                alt=""
+                loading="lazy"
+                decoding="async"
+                referrerPolicy="no-referrer"
+                onError={() => setPageImgFailed(true)}
+                className={cn(
+                  "w-full h-full object-cover transition-opacity motion-reduce:transition-none",
+                  dimClass
+                )}
+              />
+              <span
+                aria-hidden="true"
+                title="Playlist"
+                className="pointer-events-none absolute bottom-0.5 right-0.5 rounded-[3px] bg-black/80 p-[2px] text-white flex items-center justify-center">
+                <ListVideo size={9.5} strokeWidth={2.2} />
+              </span>
+            </>
           ) : (
             <ListVideo
               size={15}
@@ -263,10 +285,13 @@ export const TabItem = memo(function TabItem({
     <div
       role="listitem"
       onDragOver={(e) => {
+        // Let queue drags bubble up to QueueItem so reordering works over expanded queues
+        if (e.dataTransfer.types.includes("application/x-ytq-queue")) return
         e.stopPropagation()
         onDragOver(e, tab)
       }}
       onDrop={(e) => {
+        if (e.dataTransfer.types.includes("application/x-ytq-queue")) return
         e.stopPropagation()
         onDrop(e, tab)
       }}
@@ -286,7 +311,7 @@ export const TabItem = memo(function TabItem({
         role="button"
         tabIndex={0}
         draggable
-        aria-label={`${displayTitle}. ${memoryText}`}
+        aria-label={`${displayTitle}.${isPlaylist ? " Playlist." : ""} ${memoryText}`}
         aria-current={isActive ? "true" : undefined}
         onDragStart={(e) => {
           e.stopPropagation()
@@ -360,7 +385,7 @@ export const TabItem = memo(function TabItem({
                     ? "text-foreground font-medium"
                     : "text-foreground/95"
               )}
-              title={`${displayTitle} • ${memoryText}`}>
+              title={tooltipText}>
               <HighlightText text={displayTitle} query={searchQuery} />
             </span>
           </div>

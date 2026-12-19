@@ -1,4 +1,4 @@
-import React, { memo, useEffect, useRef, useState } from "react"
+import React, { memo, useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import {
   ArrowUpDown,
@@ -160,10 +160,23 @@ export const QueueItem = memo(function QueueItem({
   }, [isCollapsed])
 
   const palette = getGroupPalette(queue.group.color, isDark)
-  const loadedCount = queue.tabs.filter((t) => !t.discarded).length
-  const audioTabs = queue.tabs.filter((t) => t.audible || t.mutedInfo?.muted)
-  const allAudioMuted =
-    audioTabs.length > 0 && audioTabs.every((t) => t.mutedInfo?.muted)
+  const { loadedCount, audioTabs, allAudioMuted } = useMemo(() => {
+    let loaded = 0
+    const audio: Tab[] = []
+    let mutedCount = 0
+    for (const t of queue.tabs) {
+      if (!t.discarded) loaded++
+      if (t.audible || t.mutedInfo?.muted) {
+        audio.push(t)
+        if (t.mutedInfo?.muted) mutedCount++
+      }
+    }
+    return {
+      loadedCount: loaded,
+      audioTabs: audio,
+      allAudioMuted: audio.length > 0 && mutedCount === audio.length
+    }
+  }, [queue.tabs])
   const isEditing = editingGroupId === queue.group.id
   const menuOpen = menuPos !== null
 
@@ -221,13 +234,15 @@ export const QueueItem = memo(function QueueItem({
       data-queue-id={queue.group.id}
       aria-label={`${queue.group.title || "Unnamed"} queue`}
       onDragOver={(e) => {
-        if (isDraggingQueue && !isQueueBeingDragged) {
-          onQueueDragOver(e, queue)
+        if (isDraggingQueue) {
+          e.stopPropagation()
+          if (!isQueueBeingDragged) onQueueDragOver(e, queue)
         }
       }}
       onDrop={(e) => {
-        if (isDraggingQueue && !isQueueBeingDragged) {
-          onQueueDrop(e, queue)
+        if (isDraggingQueue) {
+          e.stopPropagation()
+          if (!isQueueBeingDragged) onQueueDrop(e, queue)
         }
       }}
       className={cn(
