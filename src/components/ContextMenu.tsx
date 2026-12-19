@@ -12,15 +12,8 @@ import {
   Trash2
 } from "lucide-react"
 
+import { Queue, Tab } from "../lib/types"
 import { getGroupPalette } from "../lib/utils"
-
-type Tab = chrome.tabs.Tab
-type TabGroup = chrome.tabGroups.TabGroup
-
-interface Queue {
-  group: TabGroup
-  tabs: Tab[]
-}
 
 interface ContextMenuProps {
   x: number

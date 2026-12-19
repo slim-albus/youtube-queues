@@ -2,14 +2,13 @@ import React, { useState } from "react"
 import { Moon, Pause, Play, Volume2, VolumeX, X } from "lucide-react"
 
 import { CloseButtonBehavior, TabViewMode } from "../lib/settings"
+import { Tab } from "../lib/types"
 import {
   cleanVideoTitle,
   cn,
   extractVideoId,
   getThumbnailUrl
 } from "../lib/utils"
-
-type Tab = chrome.tabs.Tab
 
 const YT_FAVICON_FALLBACK = "https://www.youtube.com/favicon.ico"
 
@@ -18,7 +17,6 @@ interface TabItemProps {
   groupColorHex: string
   tabViewMode: TabViewMode
   showAudioIndicator: boolean
-  showActiveQueueColorIndicator: boolean
   closeButtonBehavior: CloseButtonBehavior
   activeTabId: number | null
   dragOverTabId: number | null

@@ -7,7 +7,6 @@ import {
   DuplicateCheckBehavior,
   MiddleClickBehavior,
   NewYoutubeTabLocation,
-  StatsDisplayLocation,
   TabViewMode,
   ThemeMode
 } from "../lib/settings"
@@ -202,12 +201,6 @@ export function SettingsForm({
     { value: "detailed", label: "Thumbnails" }
   ]
 
-  const statsOptions: { value: StatsDisplayLocation; label: string }[] = [
-    { value: "fab", label: "Bottom" },
-    { value: "header", label: "Top" },
-    { value: "both", label: "Both" }
-  ]
-
   return (
     <div className={cn("space-y-4", compact ? "pb-3" : "space-y-6 pb-8")}>
       <SettingsSection title="Appearance">
@@ -223,12 +216,6 @@ export function SettingsForm({
           value={settings.tabViewMode}
           options={viewModeOptions}
           onSelect={(tabViewMode) => onChange({ tabViewMode })}
-        />
-        <SegmentedRow
-          label="Stats & RAM location"
-          value={settings.statsDisplayLocation}
-          options={statsOptions}
-          onSelect={(statsDisplayLocation) => onChange({ statsDisplayLocation })}
         />
         <ToggleRow
           label="Colored queue pills"

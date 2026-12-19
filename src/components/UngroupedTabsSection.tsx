@@ -1,10 +1,9 @@
 import React, { useState } from "react"
 
 import { CloseButtonBehavior, TabViewMode } from "../lib/settings"
+import { Tab } from "../lib/types"
 import { cn } from "../lib/utils"
 import { TabItem } from "./TabItem"
-
-type Tab = chrome.tabs.Tab
 
 interface UngroupedTabsSectionProps {
   tabs: Tab[]
@@ -108,7 +107,6 @@ export function UngroupedTabsSection({
               groupColorHex="#9aa0a6"
               tabViewMode={tabViewMode}
               showAudioIndicator={showAudioIndicator}
-              showActiveQueueColorIndicator={false}
               closeButtonBehavior={closeButtonBehavior}
               realMemoryMb={tabMemoryMap[tab.id!]}
               isPlayingOverride={playbackStateMap[tab.id!]}

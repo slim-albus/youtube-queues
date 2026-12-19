@@ -13,18 +13,11 @@ import {
 } from "lucide-react"
 
 import { CloseButtonBehavior, TabViewMode } from "../lib/settings"
+import { Queue, Tab, TabGroup } from "../lib/types"
 import { cn, getGroupPalette } from "../lib/utils"
 import { TabItem } from "./TabItem"
 
-type TabGroup = chrome.tabGroups.TabGroup
-type Tab = chrome.tabs.Tab
-
 export type QueueSortMode = "title" | "active_first" | "asleep_first" | "reverse"
-
-interface Queue {
-  group: TabGroup
-  tabs: Tab[]
-}
 
 interface QueueItemProps {
   queue: Queue
@@ -42,7 +35,6 @@ interface QueueItemProps {
   stickyHeaders: boolean
   showAudioIndicator: boolean
   showQueueColorTint: boolean
-  showActiveQueueColorIndicator: boolean
   tabViewMode: TabViewMode
   closeButtonBehavior: CloseButtonBehavior
   tabMemoryMap: Record<number, number>
@@ -95,7 +87,6 @@ export function QueueItem({
   stickyHeaders,
   showAudioIndicator,
   showQueueColorTint,
-  showActiveQueueColorIndicator,
   tabViewMode,
   closeButtonBehavior,
   tabMemoryMap,
@@ -406,7 +397,6 @@ export function QueueItem({
                 groupColorHex={palette.line}
                 tabViewMode={tabViewMode}
                 showAudioIndicator={showAudioIndicator}
-                showActiveQueueColorIndicator={showActiveQueueColorIndicator}
                 closeButtonBehavior={closeButtonBehavior}
                 realMemoryMb={tabMemoryMap[tab.id!]}
                 isPlayingOverride={playbackStateMap[tab.id!]}

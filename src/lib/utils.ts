@@ -11,11 +11,6 @@ export interface GroupPalette {
   line: string
 }
 
-/**
- * Authentic Chrome Vertical Tabs group palette.
- * Dark mode uses Chrome's pastel pills with crisp dark ink on #1c2027.
- * Light mode uses Chrome's saturated pills with crisp high-contrast ink.
- */
 export const darkGroupPaletteMap: Record<string, GroupPalette> = {
   grey: { pillBg: "#dfe2e9", pillText: "#1c2027", line: "#c8cdd6" },
   blue: { pillBg: "#a8bcff", pillText: "#141a2b", line: "#a8bcff" },
@@ -40,20 +35,10 @@ export const lightGroupPaletteMap: Record<string, GroupPalette> = {
   orange: { pillBg: "#e8710a", pillText: "#ffffff", line: "#e8710a" }
 }
 
-export const colorMap: Record<string, string> = {
-  grey: "#c8cdd6",
-  blue: "#a8bcff",
-  red: "#ff928b",
-  yellow: "#fde293",
-  green: "#81c995",
-  pink: "#ff8bcb",
-  purple: "#d7aefb",
-  cyan: "#78d9ec",
-  orange: "#fcad70"
-}
-
 export function getGroupHexColor(color?: string): string {
-  return (color && colorMap[color]) || colorMap.grey
+  return (
+    (color && darkGroupPaletteMap[color]?.line) || darkGroupPaletteMap.grey.line
+  )
 }
 
 export function getGroupPalette(
@@ -62,17 +47,6 @@ export function getGroupPalette(
 ): GroupPalette {
   const map = isDark ? darkGroupPaletteMap : lightGroupPaletteMap
   return (color && map[color]) || map.grey
-}
-
-export function hexToRgba(hex: string, alpha: number): string {
-  const clean = hex.replace("#", "")
-  const r = parseInt(clean.slice(0, 2), 16)
-  const g = parseInt(clean.slice(2, 4), 16)
-  const b = parseInt(clean.slice(4, 6), 16)
-  if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) {
-    return `rgba(200, 205, 214, ${alpha})`
-  }
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`
 }
 
 export function isYoutubeUrl(url?: string): boolean {

@@ -8,7 +8,6 @@ import {
   X
 } from "lucide-react"
 
-import { StatsDisplayLocation } from "../lib/settings"
 import { formatRam } from "../lib/utils"
 
 interface FabProps {
@@ -20,7 +19,6 @@ interface FabProps {
   totalTabs: number
   loadedTabs: number
   ramMb: number
-  statsDisplayLocation: StatsDisplayLocation
   showScrollHelperButtons: boolean
   scrollDirection: "up" | "down" | null
   onScrollClick: () => void
@@ -41,16 +39,12 @@ export function Fab({
   totalTabs,
   loadedTabs,
   ramMb,
-  statsDisplayLocation,
   showScrollHelperButtons,
   scrollDirection,
   onScrollClick,
   onOpenNewYoutubeTab,
   onUnloadAllOtherTabs
 }: FabProps) {
-  const showStatsInFab =
-    statsDisplayLocation === "fab" || statsDisplayLocation === "both"
-
   const compactRam = formatRam(ramMb).replace(/\s+/g, "")
 
   return (
@@ -118,18 +112,14 @@ export function Fab({
       ) : (
         /* Docked sticky bar with original pill layout */
         <div className="w-full flex items-center justify-between gap-2">
-          {showStatsInFab ? (
-            <div
-              className="flex items-center gap-1.5 text-xs text-muted-foreground select-none tabular-nums min-w-0 truncate"
-              title={`${loadedTabs} active of ${totalTabs} total • Estimated ${compactRam} RAM`}>
-              <span className="font-semibold text-foreground">
-                {loadedTabs}/{totalTabs}
-              </span>
-              <span className="font-mono text-[11px]">{compactRam}</span>
-            </div>
-          ) : (
-            <span />
-          )}
+          <div
+            className="flex items-center gap-1.5 text-xs text-muted-foreground select-none tabular-nums min-w-0 truncate"
+            title={`${loadedTabs} active of ${totalTabs} total • Estimated ${compactRam} RAM`}>
+            <span className="font-semibold text-foreground">
+              {loadedTabs}/{totalTabs}
+            </span>
+            <span className="font-mono text-[11px]">{compactRam}</span>
+          </div>
 
           <div className="flex items-center gap-1 shrink-0">
             {/* New YouTube Tab Quick Action */}

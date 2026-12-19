@@ -1,8 +1,6 @@
 import { AppSettings, defaultSettings } from "./lib/settings"
 import { extractVideoId, isYoutubeUrl } from "./lib/utils"
 
-export { extractVideoId }
-
 let lruTabs: number[] = []
 let cachedSettings: AppSettings = { ...defaultSettings }
 let settingsLoaded = false
