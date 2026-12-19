@@ -10,6 +10,7 @@ import {
   getThumbnailUrl
 } from "../lib/utils"
 import { HighlightText } from "./HighlightText"
+import { YouTubeIcon } from "./YouTubeIcon"
 
 const YT_FAVICON_FALLBACK = "https://www.youtube.com/favicon.ico"
 
@@ -155,7 +156,16 @@ export function TabItem({
         {/* Left Content */}
         <div className="flex items-center gap-2.5 min-w-0 flex-1 overflow-hidden">
           {tabViewMode === "detailed" ? (
-            <div className="relative w-14 h-8 rounded overflow-hidden shrink-0 bg-card border border-border flex items-center justify-center">
+            <div
+              className={cn(
+                "relative w-14 h-8 rounded overflow-hidden shrink-0 flex items-center justify-center",
+                !videoId
+                  ? cn(
+                      "bg-[#ff0000] transition-opacity motion-reduce:transition-none",
+                      isAsleep && "grayscale opacity-65 group-hover:opacity-90"
+                    )
+                  : "bg-card border border-border"
+              )}>
               {showThumb ? (
                 <img
                   src={getThumbnailUrl(videoId)}
@@ -169,6 +179,8 @@ export function TabItem({
                       : "opacity-100"
                   )}
                 />
+              ) : !videoId ? (
+                <YouTubeIcon size={20} />
               ) : (
                 <Play
                   size={13}

@@ -77,7 +77,7 @@ export function Header({
 
   if (view === "settings") {
     return (
-      <header className="shrink-0 bg-background border-b border-border px-2.5 py-2 z-20 flex items-center justify-between gap-2">
+      <header className="shrink-0 bg-background px-2.5 py-2 z-20 flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">
           <button
             type="button"
@@ -111,7 +111,7 @@ export function Header({
     "text-muted-foreground hover:text-foreground p-1.5 rounded-lg hover:bg-surface-hover active:scale-95 transition-all motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 
   return (
-    <header className="shrink-0 bg-background border-b border-border px-2.5 py-2 z-20">
+    <header className="shrink-0 bg-background px-2.5 py-2 z-20">
       <div className="flex items-center justify-between gap-1.5">
         <div className="flex items-center gap-2 min-w-0">
           <YouTubeIcon size={18} className="shrink-0" />

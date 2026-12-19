@@ -39,7 +39,7 @@ export function Fab({
   const compactRam = formatRam(ramMb).replace(/\s+/g, "")
 
   return (
-    <footer className="relative shrink-0 bg-background border-t border-border px-3 py-2 z-30 flex flex-col items-end gap-1.5">
+    <footer className="relative shrink-0 bg-background border-t border-border/60 px-2.5 py-1 z-30 flex flex-col items-end gap-1">
       {/* Contextual Scroll Mini-Button */}
       {showScrollHelperButtons && scrollDirection && !isCreatingQueue && (
         <button
@@ -119,16 +119,16 @@ export function Fab({
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 shrink-0">
             {/* New YouTube Tab button with YouTube icon */}
             <button
               type="button"
               onClick={onOpenNewYoutubeTab}
               aria-label="Open new YouTube tab"
-              className="group p-1.5 rounded-full hover:bg-surface-hover active:scale-95 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="group p-1 rounded-full hover:bg-surface-hover active:scale-95 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               title="New YouTube tab">
               <YouTubeIcon
-                size={19}
+                size={18}
                 className="opacity-90 group-hover:opacity-100 transition-opacity"
               />
             </button>
@@ -138,9 +138,9 @@ export function Fab({
               type="button"
               onClick={() => setIsCreatingQueue(true)}
               aria-label="Create new queue"
-              className="bg-brand hover:opacity-90 text-brand-foreground p-1.5 rounded-full shadow-sm transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="bg-brand hover:opacity-90 text-brand-foreground p-1 rounded-full shadow-sm transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               title="Create New Queue">
-              <Plus size={16} strokeWidth={2.25} aria-hidden="true" />
+              <Plus size={15} strokeWidth={2.25} aria-hidden="true" />
             </button>
           </div>
         </div>
