@@ -1,5 +1,14 @@
-import React, { useEffect, useRef } from "react"
-import { Moon, Trash2, FolderPlus, ArrowRight, Copy } from "lucide-react"
+import { useEffect, useRef } from "react"
+import {
+  ArrowRight,
+  Bookmark,
+  Copy,
+  FolderPlus,
+  Moon,
+  Trash2
+} from "lucide-react"
+
+import { getGroupHexColor } from "../lib/utils"
 
 type Tab = chrome.tabs.Tab
 type TabGroup = chrome.tabGroups.TabGroup
@@ -14,13 +23,14 @@ interface ContextMenuProps {
   y: number
   tab: Tab
   queues: Queue[]
-  colorMap: Record<string, string>
   onClose: () => void
   onMoveToQueue: (tab: Tab, targetGroupId: number) => void
   onMoveToNewQueue: (tab: Tab) => void
+  onArchiveQueue: (queue: Queue) => void
   onUnloadTab: (tabId: number) => void
   onUnloadAllOtherTabs: () => void
   onCloseTab: (tabId: number) => void
+  onCopyUrl: (url: string) => void
 }
 
 export function ContextMenu({
@@ -28,13 +38,14 @@ export function ContextMenu({
   y,
   tab,
   queues,
-  colorMap,
   onClose,
   onMoveToQueue,
   onMoveToNewQueue,
+  onArchiveQueue,
   onUnloadTab,
   onUnloadAllOtherTabs,
-  onCloseTab
+  onCloseTab,
+  onCopyUrl
 }: ContextMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null)
 
@@ -56,116 +67,163 @@ export function ContextMenu({
     }
   }, [onClose])
 
-  // Prevent context menu from overflowing the screen
   const menuWidth = 200
-  const menuHeight = 240
+  const menuHeight = 270
   const adjustedX = Math.min(x, window.innerWidth - menuWidth - 8)
   const adjustedY = Math.min(y, window.innerHeight - menuHeight - 8)
 
   const otherQueues = queues.filter((q) => q.group.id !== tab.groupId)
+  const currentQueue = queues.find((q) => q.group.id === tab.groupId)
 
   return (
     <div
       ref={menuRef}
-      className="fixed z-50 bg-[#212121] text-[#f1f1f1] border border-[#3f3f3f] rounded-lg shadow-2xl py-1 text-xs w-48 animate-in fade-in zoom-in-95 duration-100 select-none"
-      style={{ left: `${Math.max(8, adjustedX)}px`, top: `${Math.max(8, adjustedY)}px` }}
-      onClick={(e) => e.stopPropagation()}
-    >
-      {/* Move to another queue */}
+      role="menu"
+      className="fixed z-50 bg-popover text-popover-foreground border border-border rounded-lg shadow-2xl py-1 text-xs w-48 select-none"
+      style={{
+        left: `${Math.max(8, adjustedX)}px`,
+        top: `${Math.max(8, adjustedY)}px`
+      }}
+      onClick={(e) => e.stopPropagation()}>
       {otherQueues.length > 0 && (
-        <div className="px-1 py-0.5 border-b border-[#333333]">
-          <div className="px-2 py-1 text-[10px] text-[#aaaaaa] font-semibold uppercase tracking-wider">
-            Move to Queue
+        <div className="px-1 py-0.5 border-b border-border/70">
+          <div className="px-2 py-1 text-[10px] text-muted-foreground font-semibold uppercase tracking-wider">
+            Move to queue
           </div>
           {otherQueues.map((q) => {
-            const color = colorMap[q.group.color] || colorMap.grey
+            const color = getGroupHexColor(q.group.color)
             return (
               <button
                 key={q.group.id}
+                type="button"
+                role="menuitem"
                 onClick={() => {
                   onMoveToQueue(tab, q.group.id)
                   onClose()
                 }}
-                className="w-full text-left px-2 py-1.5 hover:bg-[#383838] rounded flex items-center gap-2 transition-colors"
-              >
-                <div
+                className="w-full text-left px-2 py-1.5 hover:bg-surface-hover rounded flex items-center gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                <span
+                  aria-hidden="true"
                   className="w-2 h-2 rounded-full shrink-0"
                   style={{ backgroundColor: color }}
                 />
-                <span className="truncate flex-1">{q.group.title || "Unnamed"}</span>
-                <ArrowRight size={12} className="text-[#888888]" />
+                <span className="truncate flex-1">
+                  {q.group.title || "Unnamed"}
+                </span>
+                <ArrowRight
+                  size={12}
+                  strokeWidth={1.75}
+                  className="text-muted-foreground"
+                  aria-hidden="true"
+                />
               </button>
             )
           })}
         </div>
       )}
 
-      {/* Move to New Queue */}
-      <div className="px-1 py-0.5 border-b border-[#333333]">
+      <div className="px-1 py-0.5 border-b border-border/70">
         <button
+          type="button"
+          role="menuitem"
           onClick={() => {
             onMoveToNewQueue(tab)
             onClose()
           }}
-          className="w-full text-left px-2 py-1.5 hover:bg-[#383838] rounded flex items-center gap-2 transition-colors"
-        >
-          <FolderPlus size={14} className="text-[#aaaaaa]" />
-          <span>Move to New Queue</span>
+          className="w-full text-left px-2 py-1.5 hover:bg-surface-hover rounded flex items-center gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <FolderPlus
+            size={13}
+            strokeWidth={1.75}
+            className="text-muted-foreground"
+            aria-hidden="true"
+          />
+          <span>Move to new queue</span>
         </button>
 
-        <button
-          onClick={() => {
-            if (tab.url) navigator.clipboard.writeText(tab.url)
-            onClose()
-          }}
-          className="w-full text-left px-2 py-1.5 hover:bg-[#383838] rounded flex items-center gap-2 transition-colors"
-        >
-          <Copy size={14} className="text-[#aaaaaa]" />
-          <span>Copy URL</span>
-        </button>
-      </div>
-
-      {/* Memory Actions */}
-      <div className="px-1 py-0.5 border-b border-[#333333]">
-        {!tab.discarded && (
+        {currentQueue && (
           <button
+            type="button"
+            role="menuitem"
             onClick={() => {
-              onUnloadTab(tab.id!)
+              onArchiveQueue(currentQueue)
               onClose()
             }}
-            className="w-full text-left px-2 py-1.5 hover:bg-[#383838] rounded flex items-center gap-2 text-white transition-colors"
-          >
-            <Moon size={14} className="text-white" />
-            <span>Unload Tab</span>
+            className="w-full text-left px-2 py-1.5 hover:bg-surface-hover rounded flex items-center gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <Bookmark
+              size={13}
+              strokeWidth={1.75}
+              className="text-muted-foreground"
+              aria-hidden="true"
+            />
+            <span>Save queue to archive</span>
           </button>
         )}
 
         <button
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            const url = tab.url || tab.pendingUrl
+            if (url) onCopyUrl(url)
+            onClose()
+          }}
+          className="w-full text-left px-2 py-1.5 hover:bg-surface-hover rounded flex items-center gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <Copy
+            size={13}
+            strokeWidth={1.75}
+            className="text-muted-foreground"
+            aria-hidden="true"
+          />
+          <span>Copy URL</span>
+        </button>
+      </div>
+
+      <div className="px-1 py-0.5 border-b border-border/70">
+        {!tab.discarded && (
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              onUnloadTab(tab.id!)
+              onClose()
+            }}
+            className="w-full text-left px-2 py-1.5 hover:bg-surface-hover rounded flex items-center gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <Moon
+              size={13}
+              strokeWidth={1.75}
+              className="text-foreground"
+              aria-hidden="true"
+            />
+            <span>Sleep tab</span>
+          </button>
+        )}
+
+        <button
+          type="button"
+          role="menuitem"
           onClick={() => {
             onUnloadAllOtherTabs()
             onClose()
           }}
-          className="w-full text-left px-2 py-1.5 hover:bg-[#383838] rounded flex items-center gap-2 text-[#cccccc] transition-colors"
-        >
-          <Moon size={14} />
-          <span>Unload all other tabs</span>
+          className="w-full text-left px-2 py-1.5 hover:bg-surface-hover rounded flex items-center gap-2 text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <Moon size={13} strokeWidth={1.75} aria-hidden="true" />
+          <span>Sleep all other tabs</span>
         </button>
       </div>
 
-      {/* Close Tab */}
       <div className="px-1 py-0.5">
         <button
+          type="button"
+          role="menuitem"
           onClick={() => {
             onCloseTab(tab.id!)
             onClose()
           }}
-          className="w-full text-left px-2 py-1.5 hover:bg-red-950/50 hover:text-red-400 rounded flex items-center gap-2 text-red-500 transition-colors"
-        >
-          <Trash2 size={14} />
-          <span>Close Tab</span>
+          className="w-full text-left px-2 py-1.5 hover:bg-destructive/15 rounded flex items-center gap-2 text-destructive transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <Trash2 size={13} strokeWidth={1.75} aria-hidden="true" />
+          <span>Close tab</span>
         </button>
       </div>
     </div>
   )
 }
-

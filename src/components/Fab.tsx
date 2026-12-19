@@ -1,5 +1,7 @@
-import { Plus, Check, X, Moon, ChevronUp, ChevronDown } from "lucide-react"
+import { Check, ChevronDown, ChevronUp, Moon, Plus, X } from "lucide-react"
+
 import { StatsDisplayLocation } from "../lib/settings"
+import { formatRam } from "../lib/utils"
 
 interface FabProps {
   isCreatingQueue: boolean
@@ -17,6 +19,9 @@ interface FabProps {
   onUnloadAllOtherTabs: () => void
 }
 
+/**
+ * Docked bottom status and action bar matching the Chrome side panel frame.
+ */
 export function Fab({
   isCreatingQueue,
   setIsCreatingQueue,
@@ -36,80 +41,112 @@ export function Fab({
     statsDisplayLocation === "fab" || statsDisplayLocation === "both"
 
   return (
-    <div className="fixed bottom-3 right-3 z-40 flex flex-col items-end gap-2">
-      {/* Contextual Scroll Mini-Button (Interchangeable) */}
-      {showScrollHelperButtons && scrollDirection && (
-        <button
-          onClick={onScrollClick}
-          className="bg-[#272727]/90 hover:bg-[#383838] text-[#aaaaaa] hover:text-white p-1.5 rounded-full border border-[#3f3f3f] shadow-lg transition-transform active:scale-90 animate-in fade-in zoom-in-90"
-          title={scrollDirection === "up" ? "Scroll to Top" : "Scroll to Bottom"}
-        >
-          {scrollDirection === "up" ? (
-            <ChevronUp size={16} />
-          ) : (
-            <ChevronDown size={16} />
-          )}
-        </button>
-      )}
-
-      {/* Creating Queue Input Form */}
+    <footer className="shrink-0 bg-background border-t border-border/80 px-2.5 py-2 z-30">
       {isCreatingQueue ? (
-        <div className="flex items-center gap-1 bg-[#272727] p-1.5 rounded-xl border border-[#3f3f3f] shadow-2xl animate-in slide-in-from-bottom-2">
+        <div className="flex items-center gap-1.5">
           <input
             autoFocus
-            className="bg-[#0f0f0f] text-sm w-44 outline-none px-2.5 py-1.5 text-[#f1f1f1] rounded-lg border border-[#3f3f3f] focus:border-[#aaaaaa]"
-            placeholder="Queue name..."
+            type="text"
+            aria-label="New queue name"
+            className="flex-1 min-w-0 bg-input border border-border rounded-md px-2.5 py-1.5 text-xs text-foreground placeholder:text-muted-foreground/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            placeholder="New queue name..."
             value={newQueueName}
             onChange={(e) => setNewQueueName(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && submitNewQueue()}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                submitNewQueue()
+              } else if (e.key === "Escape") {
+                setIsCreatingQueue(false)
+                setNewQueueName("")
+              }
+            }}
           />
           <button
+            type="button"
             onClick={submitNewQueue}
-            className="text-green-400 p-1.5 hover:bg-[#3f3f3f] rounded-lg transition-colors"
-            title="Create Queue"
-          >
-            <Check size={18} />
+            aria-label="Create queue"
+            className="p-1.5 rounded-md bg-emerald-600/90 hover:bg-emerald-600 text-white transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            title="Create queue">
+            <Check size={15} strokeWidth={2} aria-hidden="true" />
           </button>
           <button
-            onClick={() => setIsCreatingQueue(false)}
-            className="text-red-400 p-1.5 hover:bg-[#3f3f3f] rounded-lg transition-colors"
-            title="Cancel"
-          >
-            <X size={18} />
+            type="button"
+            onClick={() => {
+              setIsCreatingQueue(false)
+              setNewQueueName("")
+            }}
+            aria-label="Cancel creating queue"
+            className="p-1.5 rounded-md bg-secondary hover:bg-surface-hover text-muted-foreground hover:text-foreground transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            title="Cancel">
+            <X size={15} strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
       ) : (
-        /* Multi-purpose FAB HUD */
-        <div className="flex items-center gap-1 bg-[#212121]/95 backdrop-blur-md px-2.5 py-1.5 rounded-full border border-[#3f3f3f] shadow-[0_4px_20px_rgba(0,0,0,0.6)]">
-          {showStatsInFab && (
-            <div className="flex items-center gap-1.5 text-xs text-[#aaaaaa] pr-1.5 border-r border-[#383838] select-none">
-              <span className="font-semibold text-[#f1f1f1]">{totalTabs} vids</span>
-              <span>•</span>
-              <span className="text-green-400 font-medium">({loadedTabs})</span>
-              <span>•</span>
-              <span className="text-[#888888] font-mono">~{ramMb}MB</span>
+        <div className="flex items-center justify-between gap-2">
+          {/* Left: Compact tabular stats */}
+          {showStatsInFab ? (
+            <div className="flex items-center gap-1.5 text-[11.5px] text-muted-foreground tabular-nums select-none min-w-0 truncate">
+              <span className="font-semibold text-foreground">
+                {totalTabs} vids
+              </span>
+              <span aria-hidden="true" className="opacity-50">
+                ·
+              </span>
+              <span className="text-emerald-500 dark:text-emerald-400 font-medium">
+                {loadedTabs} active
+              </span>
+              <span aria-hidden="true" className="opacity-50">
+                ·
+              </span>
+              <span className="text-muted-foreground">{formatRam(ramMb)}</span>
             </div>
+          ) : (
+            <span className="text-[11.5px] text-muted-foreground select-none">
+              Ready
+            </span>
           )}
 
-          {/* Unload All Tabs Quick Action */}
-          <button
-            onClick={onUnloadAllOtherTabs}
-            className="text-[#aaaaaa] hover:text-white p-1.5 rounded-full hover:bg-[#333333] transition-colors"
-            title="Unload all tabs"
-          >
-            <Moon size={15} />
-          </button>
+          {/* Right: Actions */}
+          <div className="flex items-center gap-1 shrink-0">
+            {showScrollHelperButtons && scrollDirection && (
+              <button
+                type="button"
+                onClick={onScrollClick}
+                aria-label={
+                  scrollDirection === "up" ? "Scroll to top" : "Scroll to bottom"
+                }
+                className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-surface-hover transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                title={
+                  scrollDirection === "up" ? "Scroll to top" : "Scroll to bottom"
+                }>
+                {scrollDirection === "up" ? (
+                  <ChevronUp size={15} strokeWidth={1.75} aria-hidden="true" />
+                ) : (
+                  <ChevronDown size={15} strokeWidth={1.75} aria-hidden="true" />
+                )}
+              </button>
+            )}
 
-          {/* Create Queue Button */}
-          <button
-            onClick={() => setIsCreatingQueue(true)}
-            className="bg-[#ff0000] hover:bg-[#cc0000] text-white p-1.5 rounded-full shadow-sm transition-transform active:scale-95"
-            title="Create New Queue"
-          >
-            <Plus size={16} />
-          </button>
+            <button
+              type="button"
+              onClick={onUnloadAllOtherTabs}
+              aria-label="Sleep all inactive tabs"
+              className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-surface-hover transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              title="Sleep all inactive tabs">
+              <Moon size={15} strokeWidth={1.75} aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsCreatingQueue(true)}
+              aria-label="Create new queue"
+              className="inline-flex items-center justify-center bg-brand hover:opacity-90 text-brand-foreground p-1.5 rounded-md shadow-sm transition-all active:scale-95 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background"
+              title="Create new queue">
+              <Plus size={15} strokeWidth={2.25} aria-hidden="true" />
+            </button>
+          </div>
         </div>
       )}
-    </div>
+    </footer>
   )
 }

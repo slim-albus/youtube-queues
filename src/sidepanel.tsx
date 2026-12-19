@@ -1,10 +1,33 @@
-import { useEffect, useState, useCallback, useRef } from "react"
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState
+} from "react"
+import { Search } from "lucide-react"
+
 import "./style.css"
-import { Header } from "./components/Header"
-import { Fab } from "./components/Fab"
-import { QueueItem } from "./components/QueueItem"
+
 import { ContextMenu } from "./components/ContextMenu"
-import { getSettings, defaultSettings, AppSettings } from "./lib/settings"
+import { Fab } from "./components/Fab"
+import { Header, StatusFilter } from "./components/Header"
+import { QueueItem, QueueSortMode } from "./components/QueueItem"
+import { SavedQueuesSection } from "./components/SavedQueuesSection"
+import {
+  deleteSavedQueue,
+  exportQueueAsMarkdown,
+  getSavedQueues,
+  SavedQueue,
+  saveQueueToStorage
+} from "./lib/saved-queues"
+import {
+  applyThemeClass,
+  AppSettings,
+  defaultSettings,
+  getSettings
+} from "./lib/settings"
+import { cleanVideoTitle, debounce } from "./lib/utils"
 
 type TabGroup = chrome.tabGroups.TabGroup
 type Tab = chrome.tabs.Tab
@@ -14,26 +37,20 @@ interface Queue {
   tabs: Tab[]
 }
 
-const colorMap: Record<string, string> = {
-  grey: "#71717a",
-  blue: "#3b82f6",
-  red: "#ff0000",
-  yellow: "#eab308",
-  green: "#22c55e",
-  pink: "#ec4899",
-  purple: "#a855f7",
-  cyan: "#06b6d4",
-  orange: "#f97316"
-}
-
 function SidePanel() {
   const [settings, setSettings] = useState<AppSettings>(defaultSettings)
   const [queues, setQueues] = useState<Queue[]>([])
+  const [savedQueues, setSavedQueues] = useState<SavedQueue[]>([])
   const [activeTabId, setActiveTabId] = useState<number | null>(null)
 
   // Stats
   const [totalTabs, setTotalTabs] = useState(0)
   const [loadedTabs, setLoadedTabs] = useState(0)
+
+  // Search & filter state
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [searchQuery, setSearchQuery] = useState("")
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all")
 
   // Edit states
   const [editingGroupId, setEditingGroupId] = useState<number | null>(null)
@@ -49,8 +66,10 @@ function SidePanel() {
   const [dragPosition, setDragPosition] = useState<"before" | "after">("after")
 
   // Sidebar collapse state managed directly in React
-  const [collapsedGroupIds, setCollapsedGroupIds] = useState<Set<number>>(new Set())
-  const [hasInitializedCollapse, setHasInitializedCollapse] = useState(false)
+  const [collapsedGroupIds, setCollapsedGroupIds] = useState<Set<number>>(
+    new Set()
+  )
+  const hasInitializedCollapseRef = useRef(false)
 
   // Context Menu state
   const [contextMenu, setContextMenu] = useState<{
@@ -59,8 +78,23 @@ function SidePanel() {
     tab: Tab
   } | null>(null)
 
-  // Contextual scroll helper state
-  const [scrollDirection, setScrollDirection] = useState<"up" | "down" | null>(null)
+  // Scroll container & helper state
+  const scrollContainerRef = useRef<HTMLElement>(null)
+  const [scrollDirection, setScrollDirection] = useState<"up" | "down" | null>(
+    null
+  )
+
+  // Lightweight non-blocking toast
+  const [toast, setToast] = useState<string | null>(null)
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const showToast = useCallback((message: string) => {
+    setToast(message)
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
+    toastTimerRef.current = setTimeout(() => {
+      setToast(null)
+    }, 2200)
+  }, [])
 
   // Tab live memory cache
   const [tabMemoryMap, setTabMemoryMap] = useState<Record<number, number>>({})
@@ -70,37 +104,59 @@ function SidePanel() {
       const res = await chrome.tabs.sendMessage(tabId, { action: "getMemory" })
       if (res && res.usedJSHeapSize) {
         const mb = Math.round(res.usedJSHeapSize / (1024 * 1024))
-        setTabMemoryMap((prev) => ({ ...prev, [tabId]: mb }))
+        setTabMemoryMap((prev) =>
+          prev[tabId] === mb ? prev : { ...prev, [tabId]: mb }
+        )
       }
     } catch {
-      // Tab might be in background or not loaded yet
+      // Tab might be sleeping or not injected yet
     }
   }, [])
 
-  // Load Settings
+  // Load Settings & Saved Queues
   useEffect(() => {
-    getSettings().then(setSettings)
-    const handleStorageChange = () => {
-      getSettings().then(setSettings)
+    getSettings().then((loaded) => {
+      setSettings(loaded)
+      applyThemeClass(loaded.theme)
+    })
+    getSavedQueues().then(setSavedQueues)
+
+    const handleStorageChange = (
+      _changes: Record<string, chrome.storage.StorageChange>,
+      areaName: string
+    ) => {
+      if (areaName === "sync") {
+        getSettings().then((loaded) => {
+          setSettings(loaded)
+          applyThemeClass(loaded.theme)
+        })
+      } else if (areaName === "local") {
+        getSavedQueues().then(setSavedQueues)
+      }
     }
+
     chrome.storage.onChanged.addListener(handleStorageChange)
-    return () => chrome.storage.onChanged.removeListener(handleStorageChange)
+    return () => {
+      chrome.storage.onChanged.removeListener(handleStorageChange)
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
+    }
   }, [])
 
   const loadData = useCallback(async () => {
-    const allGroups = await chrome.tabGroups.query({})
-    const allYoutubeTabs = await chrome.tabs.query({ url: "*://*.youtube.com/*" })
+    const [allGroups, allYoutubeTabs, activeTabs] = await Promise.all([
+      chrome.tabGroups.query({}),
+      chrome.tabs.query({ url: "*://*.youtube.com/*" }),
+      chrome.tabs.query({ active: true, currentWindow: true })
+    ])
 
     setTotalTabs(allYoutubeTabs.length)
     setLoadedTabs(allYoutubeTabs.filter((t) => !t.discarded).length)
 
-    const activeTabs = await chrome.tabs.query({ active: true, currentWindow: true })
     if (activeTabs.length > 0) {
       setActiveTabId(activeTabs[0].id || null)
     }
 
-    // Initialize collapse state once from Chrome
-    if (!hasInitializedCollapse) {
+    if (!hasInitializedCollapseRef.current) {
       const initialCollapsed = new Set<number>()
       for (const group of allGroups) {
         if (group.collapsed) {
@@ -108,7 +164,7 @@ function SidePanel() {
         }
       }
       setCollapsedGroupIds(initialCollapsed)
-      setHasInitializedCollapse(true)
+      hasInitializedCollapseRef.current = true
     }
 
     const queueMap = new Map<number, Queue>()
@@ -126,7 +182,10 @@ function SidePanel() {
     }
 
     setQueues(Array.from(queueMap.values()))
-  }, [hasInitializedCollapse])
+  }, [])
+
+  // Debounced sync to prevent flooding during playback/buffering
+  const debouncedLoadData = useMemo(() => debounce(loadData, 120), [loadData])
 
   useEffect(() => {
     loadData()
@@ -139,54 +198,179 @@ function SidePanel() {
       chrome.tabGroups.onUpdated,
       chrome.tabGroups.onRemoved
     ]
-    events.forEach((e) => e.addListener(loadData))
-    return () => events.forEach((e) => e.removeListener(loadData))
-  }, [loadData])
+    events.forEach((e) => e.addListener(debouncedLoadData))
+    return () => {
+      debouncedLoadData.cancel()
+      events.forEach((e) => e.removeListener(debouncedLoadData))
+    }
+  }, [loadData, debouncedLoadData])
 
-  // Contextual scroll calculation
+  // Filtered queues based on search query & status chips
+  const hasActiveFilter =
+    searchQuery.trim().length > 0 || statusFilter !== "all"
+
+  const filteredQueues = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    if (!q && statusFilter === "all") return queues
+
+    return queues
+      .map((queue) => {
+        const tabs = queue.tabs.filter((tab) => {
+          if (statusFilter === "active" && tab.discarded) return false
+          if (statusFilter === "asleep" && !tab.discarded) return false
+          if (
+            statusFilter === "audio" &&
+            !tab.audible &&
+            !tab.mutedInfo?.muted
+          ) {
+            return false
+          }
+          if (q) {
+            const title = cleanVideoTitle(tab.title).toLowerCase()
+            const groupTitle = (queue.group.title || "").toLowerCase()
+            return title.includes(q) || groupTitle.includes(q)
+          }
+          return true
+        })
+        return { ...queue, tabs }
+      })
+      .filter((queue) => queue.tabs.length > 0)
+  }, [queues, searchQuery, statusFilter])
+
+  // Contextual scroll calculation on the main scroll container
   useEffect(() => {
-    const updateScrollState = () => {
-      const scrollTop = window.scrollY
-      const scrollHeight = document.documentElement.scrollHeight
-      const clientHeight = window.innerHeight
+    const el = scrollContainerRef.current
+    if (!el) return
 
-      if (scrollHeight <= clientHeight + 40) {
+    const updateScrollState = () => {
+      const { scrollTop, scrollHeight, clientHeight } = el
+      if (scrollHeight <= clientHeight + 32) {
         setScrollDirection(null)
-      } else if (scrollTop > 80) {
+      } else if (scrollTop > 72) {
         setScrollDirection("up")
       } else {
         setScrollDirection("down")
       }
     }
 
-    window.addEventListener("scroll", updateScrollState)
+    el.addEventListener("scroll", updateScrollState)
     window.addEventListener("resize", updateScrollState)
     updateScrollState()
 
     return () => {
-      window.removeEventListener("scroll", updateScrollState)
+      el.removeEventListener("scroll", updateScrollState)
       window.removeEventListener("resize", updateScrollState)
     }
-  }, [queues])
+  }, [filteredQueues, collapsedGroupIds, savedQueues])
 
   const handleScrollClick = () => {
+    const el = scrollContainerRef.current
+    if (!el) return
     if (scrollDirection === "up") {
-      window.scrollTo({ top: 0, behavior: "smooth" })
+      el.scrollTo({ top: 0, behavior: "smooth" })
     } else if (scrollDirection === "down") {
-      window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "smooth" })
+      el.scrollTo({ top: el.scrollHeight, behavior: "smooth" })
     }
   }
 
   const focusQueue = async (queue: Queue) => {
-    if (queue.tabs.length > 0) {
+    if (queue.tabs.length > 0 && queue.tabs[0].id) {
       await chrome.windows.update(queue.group.windowId, { focused: true })
-      await chrome.tabs.update(queue.tabs[0].id!, { active: true })
+      await chrome.tabs.update(queue.tabs[0].id, { active: true })
     }
   }
 
+  const sleepQueue = async (queue: Queue) => {
+    let slept = 0
+    for (const tab of queue.tabs) {
+      if (tab.id && !tab.discarded && !tab.active) {
+        await chrome.tabs.discard(tab.id).catch(() => {})
+        slept++
+      }
+    }
+    showToast(
+      slept > 0 ? `Slept ${slept} tab${slept === 1 ? "" : "s"}` : "Already asleep"
+    )
+    loadData()
+  }
+
+  const toggleQueueMute = async (queue: Queue) => {
+    const audioTabs = queue.tabs.filter((t) => t.audible || t.mutedInfo?.muted)
+    if (audioTabs.length === 0) return
+    const shouldMute = !audioTabs.every((t) => t.mutedInfo?.muted)
+    for (const tab of audioTabs) {
+      if (tab.id) {
+        await chrome.tabs.update(tab.id, { muted: shouldMute }).catch(() => {})
+      }
+    }
+    showToast(shouldMute ? "Muted queue audio" : "Unmuted queue audio")
+    loadData()
+  }
+
+  const sortQueue = async (queue: Queue, mode: QueueSortMode) => {
+    if (queue.tabs.length < 2) return
+    const baseIndex = Math.min(...queue.tabs.map((t) => t.index))
+    const sorted = [...queue.tabs]
+
+    if (mode === "title") {
+      sorted.sort((a, b) =>
+        cleanVideoTitle(a.title).localeCompare(cleanVideoTitle(b.title))
+      )
+    } else if (mode === "active_first") {
+      sorted.sort((a, b) => Number(Boolean(a.discarded)) - Number(Boolean(b.discarded)))
+    } else if (mode === "asleep_first") {
+      sorted.sort((a, b) => Number(Boolean(b.discarded)) - Number(Boolean(a.discarded)))
+    } else if (mode === "reverse") {
+      sorted.reverse()
+    }
+
+    const ids = sorted.map((t) => t.id).filter((id): id is number => Boolean(id))
+    if (ids.length > 0) {
+      await chrome.tabs.move(ids, { index: baseIndex })
+      const labels: Record<QueueSortMode, string> = {
+        title: "Sorted by title",
+        active_first: "Sorted active first",
+        asleep_first: "Sorted asleep first",
+        reverse: "Reversed queue order"
+      }
+      showToast(labels[mode])
+      loadData()
+    }
+  }
+
+  const archiveQueue = async (queue: Queue) => {
+    const saved = await saveQueueToStorage(queue.group, queue.tabs)
+    setSavedQueues((prev) => [saved, ...prev])
+    showToast(`Saved "${saved.title}"`)
+  }
+
+  const handleRestoreSavedQueue = async (sq: SavedQueue) => {
+    await chrome.runtime.sendMessage({
+      action: "restoreSavedQueue",
+      title: sq.title,
+      color: sq.color,
+      items: sq.items
+    })
+    showToast(`Restoring "${sq.title}"...`)
+    setTimeout(loadData, 400)
+  }
+
+  const handleCopySavedMarkdown = async (sq: SavedQueue) => {
+    const md = exportQueueAsMarkdown(sq)
+    await navigator.clipboard.writeText(md)
+    showToast("Copied as Markdown")
+  }
+
+  const handleDeleteSavedQueue = async (id: string) => {
+    const next = await deleteSavedQueue(id)
+    setSavedQueues(next)
+    showToast("Removed saved queue")
+  }
+
   const deleteQueue = async (queue: Queue) => {
-    const tabIds = queue.tabs.map((t) => t.id!)
+    const tabIds = queue.tabs.map((t) => t.id!).filter(Boolean)
     await chrome.tabs.remove(tabIds)
+    showToast(`Closed "${queue.group.title || "Unnamed"}"`)
   }
 
   const submitNewQueue = async () => {
@@ -194,7 +378,10 @@ function SidePanel() {
       setIsCreatingQueue(false)
       return
     }
-    const newTab = await chrome.tabs.create({ url: "https://www.youtube.com", active: false })
+    const newTab = await chrome.tabs.create({
+      url: "https://www.youtube.com",
+      active: false
+    })
     const groupId = await chrome.tabs.group({ tabIds: newTab.id! })
     await chrome.tabGroups.update(groupId, {
       title: newQueueName.trim(),
@@ -203,6 +390,8 @@ function SidePanel() {
     })
     setIsCreatingQueue(false)
     setNewQueueName("")
+    showToast("Created new queue")
+    loadData()
   }
 
   const closeTab = async (tabId: number, e: React.MouseEvent) => {
@@ -230,19 +419,24 @@ function SidePanel() {
 
   const handleUnloadAllOtherTabs = async () => {
     const allYoutubeTabs = await chrome.tabs.query({ url: "*://*.youtube.com/*" })
+    let count = 0
     for (const tab of allYoutubeTabs) {
       if (!tab.active && !tab.discarded && tab.id) {
         await chrome.tabs.discard(tab.id).catch(() => {})
+        count++
       }
     }
+    showToast(
+      count > 0
+        ? `Slept ${count} inactive tab${count === 1 ? "" : "s"}`
+        : "No other active tabs"
+    )
     loadData()
   }
 
-  // Instant and reliable collapse toggle
   const toggleCollapse = async (queue: Queue) => {
     const isNowCollapsed = !collapsedGroupIds.has(queue.group.id)
 
-    // 1. Immediately update React state for instant responsiveness
     setCollapsedGroupIds((prev) => {
       const next = new Set(prev)
       if (isNowCollapsed) {
@@ -253,18 +447,17 @@ function SidePanel() {
       return next
     })
 
-    // 2. Sync to Chrome tab group
     try {
       if (settings.keepBrowserGroupsCollapsed) {
         await chrome.tabGroups.update(queue.group.id, { collapsed: true })
       } else {
-        await chrome.tabGroups.update(queue.group.id, { collapsed: isNowCollapsed })
+        await chrome.tabGroups.update(queue.group.id, {
+          collapsed: isNowCollapsed
+        })
       }
     } catch {
       // Ignore if group was removed
     }
-
-    loadData()
   }
 
   const startRename = (group: TabGroup, e: React.MouseEvent) => {
@@ -274,7 +467,14 @@ function SidePanel() {
   }
 
   const saveRename = async (groupId: number) => {
-    await chrome.tabGroups.update(groupId, { title: editTitle.trim() || "Unnamed Queue" })
+    await chrome.tabGroups.update(groupId, {
+      title: editTitle.trim() || "Unnamed Queue"
+    })
+    setEditingGroupId(null)
+    loadData()
+  }
+
+  const cancelRename = () => {
     setEditingGroupId(null)
   }
 
@@ -284,11 +484,8 @@ function SidePanel() {
 
   useEffect(() => {
     const scrollStep = () => {
-      if (autoScrollSpeedRef.current !== 0) {
-        window.scrollBy({ top: autoScrollSpeedRef.current, behavior: "auto" })
-        if (document.documentElement) {
-          document.documentElement.scrollTop += autoScrollSpeedRef.current
-        }
+      if (autoScrollSpeedRef.current !== 0 && scrollContainerRef.current) {
+        scrollContainerRef.current.scrollTop += autoScrollSpeedRef.current
       }
       animFrameIdRef.current = requestAnimationFrame(scrollStep)
     }
@@ -302,55 +499,53 @@ function SidePanel() {
     }
   }, [])
 
-  // Listen globally during drag for edge proximity auto-scrolling
   useEffect(() => {
     if (!draggedTab) {
       autoScrollSpeedRef.current = 0
       return
     }
 
-    const onWindowDragOver = (e: DragEvent) => {
-      if (!settings.autoScrollOnDrag) {
+    const onDragOverContainer = (e: DragEvent) => {
+      if (!settings.autoScrollOnDrag || !scrollContainerRef.current) {
         autoScrollSpeedRef.current = 0
         return
       }
       e.preventDefault()
 
-      const edgeThreshold = 90
-      const clientY = e.clientY
-      const windowHeight = window.innerHeight
+      const rect = scrollContainerRef.current.getBoundingClientRect()
+      const edgeThreshold = 72
+      const relY = e.clientY - rect.top
 
-      if (clientY < edgeThreshold) {
-        // Closer to top = faster scroll up
-        const factor = (edgeThreshold - Math.max(0, clientY)) / edgeThreshold
-        autoScrollSpeedRef.current = -Math.max(4, Math.round(factor * 18))
-      } else if (clientY > windowHeight - edgeThreshold) {
-        // Closer to bottom = faster scroll down
-        const factor = (Math.min(windowHeight, clientY) - (windowHeight - edgeThreshold)) / edgeThreshold
-        autoScrollSpeedRef.current = Math.max(4, Math.round(factor * 18))
+      if (relY < edgeThreshold) {
+        const factor = (edgeThreshold - Math.max(0, relY)) / edgeThreshold
+        autoScrollSpeedRef.current = -Math.max(4, Math.round(factor * 16))
+      } else if (relY > rect.height - edgeThreshold) {
+        const factor =
+          (Math.min(rect.height, relY) - (rect.height - edgeThreshold)) /
+          edgeThreshold
+        autoScrollSpeedRef.current = Math.max(4, Math.round(factor * 16))
       } else {
         autoScrollSpeedRef.current = 0
       }
     }
 
-    const onWindowDragEnd = () => {
+    const onDragEndGlobal = () => {
       autoScrollSpeedRef.current = 0
       setDraggedTab(null)
       setDragOverTabId(null)
     }
 
-    window.addEventListener("dragover", onWindowDragOver)
-    window.addEventListener("dragend", onWindowDragEnd)
-    window.addEventListener("drop", onWindowDragEnd)
+    window.addEventListener("dragover", onDragOverContainer)
+    window.addEventListener("dragend", onDragEndGlobal)
+    window.addEventListener("drop", onDragEndGlobal)
 
     return () => {
-      window.removeEventListener("dragover", onWindowDragOver)
-      window.removeEventListener("dragend", onWindowDragEnd)
-      window.removeEventListener("drop", onWindowDragEnd)
+      window.removeEventListener("dragover", onDragOverContainer)
+      window.removeEventListener("dragend", onDragEndGlobal)
+      window.removeEventListener("drop", onDragEndGlobal)
     }
   }, [draggedTab, settings.autoScrollOnDrag])
 
-  // --- Drag and Drop Logic ---
   const handleDragStart = (e: React.DragEvent, tab: Tab) => {
     setDraggedTab(tab)
     e.dataTransfer.effectAllowed = "move"
@@ -389,37 +584,53 @@ function SidePanel() {
     }
 
     if (draggedTab.groupId !== targetTab.groupId) {
-      await chrome.tabs.group({ tabIds: draggedTab.id!, groupId: targetTab.groupId })
+      await chrome.tabs.group({
+        tabIds: draggedTab.id!,
+        groupId: targetTab.groupId
+      })
       if (settings.keepBrowserGroupsCollapsed) {
-        await chrome.tabGroups.update(targetTab.groupId, { collapsed: true }).catch(() => {})
+        await chrome.tabGroups
+          .update(targetTab.groupId, { collapsed: true })
+          .catch(() => {})
       }
     }
     await chrome.tabs.move(draggedTab.id!, { index: dropIndex })
     setDraggedTab(null)
+    loadData()
+  }
+
+  const handleKeyboardMove = async (tab: Tab, direction: "up" | "down") => {
+    if (!tab.id) return
+    const queue = queues.find((q) => q.group.id === tab.groupId)
+    if (!queue) return
+    const idx = queue.tabs.findIndex((t) => t.id === tab.id)
+    const targetIdx = direction === "up" ? idx - 1 : idx + 1
+    if (targetIdx < 0 || targetIdx >= queue.tabs.length) return
+    const targetTab = queue.tabs[targetIdx]
+    await chrome.tabs.move(tab.id, { index: targetTab.index })
+    loadData()
   }
 
   const handleGoToTab = async (tab: Tab) => {
+    if (!tab.id) return
     await chrome.windows.update(tab.windowId, { focused: true })
-    await chrome.tabs.update(tab.id!, { active: true })
+    await chrome.tabs.update(tab.id, { active: true })
   }
 
   const openOptions = () => {
     chrome.runtime.openOptionsPage()
   }
 
-  // Context Menu triggers
   const handleContextMenu = (e: React.MouseEvent, tab: Tab) => {
-    setContextMenu({
-      x: e.clientX,
-      y: e.clientY,
-      tab
-    })
+    setContextMenu({ x: e.clientX, y: e.clientY, tab })
   }
 
   const handleMoveToQueue = async (tab: Tab, targetGroupId: number) => {
     await chrome.tabs.group({ tabIds: tab.id!, groupId: targetGroupId })
     if (settings.keepBrowserGroupsCollapsed) {
-      await chrome.tabGroups.update(targetGroupId, { collapsed: true }).catch(() => {})
+      await chrome.tabGroups
+        .update(targetGroupId, { collapsed: true })
+        .catch(() => {})
     }
     loadData()
   }
@@ -431,52 +642,99 @@ function SidePanel() {
       color: "red",
       collapsed: settings.keepBrowserGroupsCollapsed
     })
+    showToast("Moved to new queue")
     loadData()
   }
 
-  // Estimated RAM consumption for active tabs (average ~240MB per loaded watch page, 0 for sleeping)
+  const handleCopyUrl = async (url: string) => {
+    await navigator.clipboard.writeText(url)
+    showToast("Copied URL")
+  }
+
   const ramMb = loadedTabs * 240
 
   return (
-    <div className="min-h-screen bg-[#0f0f0f] text-[#f1f1f1] p-2 font-sans selection:bg-[#ff0000]/30 pb-20 relative">
+    <div className="h-screen flex flex-col bg-background text-foreground font-sans selection:bg-brand/30 overflow-hidden relative">
       <Header
         totalTabs={totalTabs}
         loadedTabs={loadedTabs}
         statsDisplayLocation={settings.statsDisplayLocation}
+        searchOpen={searchOpen}
+        setSearchOpen={setSearchOpen}
+        searchQuery={searchQuery}
+        setSearchQuery={setSearchQuery}
+        statusFilter={statusFilter}
+        setStatusFilter={setStatusFilter}
         openOptions={openOptions}
       />
 
-      <div className="relative z-10">
+      <main
+        ref={scrollContainerRef}
+        className="flex-1 overflow-y-auto px-2.5 py-2 space-y-2 relative">
         {queues.length === 0 && (
-          <div className="text-center text-[#aaaaaa] mt-10 text-sm">
-            No YouTube queues found.<br /> Open a video to start.
+          <div className="flex flex-col items-center justify-center text-center py-12 px-4 text-muted-foreground space-y-2">
+            <p className="text-sm font-medium text-foreground/90">
+              No YouTube queues yet
+            </p>
+            <p className="text-xs leading-relaxed">
+              Open a YouTube video or press{" "}
+              <span className="font-semibold text-foreground">+</span> below to
+              start your first queue.
+            </p>
           </div>
         )}
 
-        {queues.map((queue) => {
-          const isCollapsed = collapsedGroupIds.has(queue.group.id)
+        {queues.length > 0 && filteredQueues.length === 0 && hasActiveFilter && (
+          <div className="flex flex-col items-center justify-center text-center py-10 px-4 text-muted-foreground space-y-2">
+            <Search size={20} strokeWidth={1.75} aria-hidden="true" />
+            <p className="text-xs">No videos match your current filter.</p>
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery("")
+                setStatusFilter("all")
+              }}
+              className="text-xs text-foreground underline underline-offset-2 hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded">
+              Reset filters
+            </button>
+          </div>
+        )}
+
+        {filteredQueues.map((queue) => {
+          const isCollapsed = hasActiveFilter
+            ? false
+            : collapsedGroupIds.has(queue.group.id)
 
           return (
             <QueueItem
               key={queue.group.id}
               queue={queue}
-              colorMap={colorMap}
               editingGroupId={editingGroupId}
               editTitle={editTitle}
               activeTabId={activeTabId}
               dragOverTabId={dragOverTabId}
               dragPosition={dragPosition}
               isCollapsed={isCollapsed}
-              stickyHeaders={settings.stickyQueueHeaders}
+              stickyHeaders={settings.stickyQueueHeaders && !hasActiveFilter}
               showAudioIndicator={settings.showAudioIndicator}
+              showQueueColorTint={settings.showQueueColorTint}
+              showActiveQueueColorIndicator={
+                settings.showActiveQueueColorIndicator
+              }
+              tabViewMode={settings.tabViewMode}
               tabMemoryMap={tabMemoryMap}
               fetchTabMemory={fetchTabMemory}
               closeButtonBehavior={settings.closeButtonBehavior}
               setEditTitle={setEditTitle}
               startRename={startRename}
               saveRename={saveRename}
+              cancelRename={cancelRename}
               toggleCollapse={toggleCollapse}
               focusQueue={focusQueue}
+              sleepQueue={sleepQueue}
+              toggleQueueMute={toggleQueueMute}
+              sortQueue={sortQueue}
+              archiveQueue={archiveQueue}
               deleteQueue={deleteQueue}
               handleDragStart={handleDragStart}
               handleDragOver={handleDragOver}
@@ -484,6 +742,7 @@ function SidePanel() {
               handleDragEnd={handleDragEnd}
               handleDrop={handleDrop}
               handleGoToTab={handleGoToTab}
+              handleKeyboardMove={handleKeyboardMove}
               closeTab={closeTab}
               unloadTab={unloadTab}
               toggleMuteTab={toggleMuteTab}
@@ -491,7 +750,24 @@ function SidePanel() {
             />
           )
         })}
-      </div>
+
+        <SavedQueuesSection
+          savedQueues={savedQueues}
+          onRestore={handleRestoreSavedQueue}
+          onCopyMarkdown={handleCopySavedMarkdown}
+          onDelete={handleDeleteSavedQueue}
+        />
+      </main>
+
+      {/* Non-blocking status toast */}
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="absolute bottom-14 left-1/2 -translate-x-1/2 z-50 bg-popover text-popover-foreground border border-border px-3 py-1 rounded-full shadow-lg text-[11.5px] font-medium whitespace-nowrap pointer-events-none">
+          {toast}
+        </div>
+      )}
 
       <Fab
         isCreatingQueue={isCreatingQueue}
@@ -515,10 +791,10 @@ function SidePanel() {
           y={contextMenu.y}
           tab={contextMenu.tab}
           queues={queues}
-          colorMap={colorMap}
           onClose={() => setContextMenu(null)}
           onMoveToQueue={handleMoveToQueue}
           onMoveToNewQueue={handleMoveToNewQueue}
+          onArchiveQueue={archiveQueue}
           onUnloadTab={(tabId) => {
             chrome.tabs.discard(tabId).catch(() => {})
             loadData()
@@ -528,6 +804,7 @@ function SidePanel() {
             chrome.tabs.remove(tabId).catch(() => {})
             loadData()
           }}
+          onCopyUrl={handleCopyUrl}
         />
       )}
     </div>
