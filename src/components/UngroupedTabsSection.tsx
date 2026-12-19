@@ -28,6 +28,7 @@ interface UngroupedTabsSectionProps {
   closeTab: (tabId: number, e: React.MouseEvent) => void
   unloadTab: (tabId: number, e: React.MouseEvent) => void
   toggleMuteTab: (tabId: number, e: React.MouseEvent) => void
+  togglePlayPauseTab: (tabId: number, e: React.MouseEvent) => void
   onContextMenu: (e: React.MouseEvent, tab: Tab) => void
 }
 
@@ -53,6 +54,7 @@ export function UngroupedTabsSection({
   closeTab,
   unloadTab,
   toggleMuteTab,
+  togglePlayPauseTab,
   onContextMenu
 }: UngroupedTabsSectionProps) {
   const [isOverZone, setIsOverZone] = useState(false)
@@ -120,6 +122,7 @@ export function UngroupedTabsSection({
               closeTab={closeTab}
               unloadTab={unloadTab}
               toggleMuteTab={toggleMuteTab}
+              togglePlayPauseTab={togglePlayPauseTab}
               onContextMenu={onContextMenu}
             />
           ))}

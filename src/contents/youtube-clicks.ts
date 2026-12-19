@@ -22,7 +22,7 @@ chrome.storage.onChanged.addListener((_changes, areaName) => {
   })
 })
 
-// Respond to memory inspection requests from the side panel
+// Respond to memory and playback control requests from the side panel
 chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
   if (request.action === "getMemory") {
     const perf = window.performance as any
@@ -33,6 +33,22 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
       })
     } else {
       sendResponse(null)
+    }
+    return true
+  }
+
+  if (request.action === "togglePlayPause") {
+    const video = document.querySelector("video")
+    if (!video) {
+      sendResponse({ success: false })
+      return true
+    }
+    if (video.paused) {
+      video.play().catch(() => {})
+      sendResponse({ success: true, paused: false })
+    } else {
+      video.pause()
+      sendResponse({ success: true, paused: true })
     }
     return true
   }

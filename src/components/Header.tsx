@@ -75,9 +75,9 @@ export function Header({
         <span
           aria-live="polite"
           className={cn(
-            "inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full transition-opacity duration-200",
+            "inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full border border-border transition-opacity duration-200",
             savedFlash
-              ? "opacity-100 bg-emerald-500/15 text-emerald-500 dark:text-emerald-400"
+              ? "opacity-100 bg-surface-active text-foreground"
               : "opacity-0 pointer-events-none"
           )}>
           <Check size={11} strokeWidth={2.25} aria-hidden="true" />
@@ -107,7 +107,7 @@ export function Header({
               <h1 className="text-sm font-semibold text-foreground truncate">
                 {totalTabs} videos
               </h1>
-              <span className="text-xs font-medium text-emerald-500 dark:text-emerald-400">
+              <span className="text-xs font-medium text-muted-foreground">
                 {loadedTabs} active
               </span>
             </div>

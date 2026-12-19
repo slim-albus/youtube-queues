@@ -565,6 +565,23 @@ function SidePanel() {
     }
   }
 
+  const togglePlayPauseTab = async (tabId: number, e: React.MouseEvent) => {
+    e.stopPropagation()
+    try {
+      const res = await chrome.tabs.sendMessage(tabId, {
+        action: "togglePlayPause"
+      })
+      if (res?.success) {
+        showToast(res.paused ? "Paused video" : "Playing video")
+        setTimeout(loadData, 200)
+      } else {
+        showToast("No video player ready yet")
+      }
+    } catch {
+      showToast("Reload tab to control playback")
+    }
+  }
+
   const handleUnloadAllOtherTabs = async () => {
     const allYoutubeTabs = await chrome.tabs.query({ url: "*://*.youtube.com/*" })
     let count = 0
@@ -1064,6 +1081,7 @@ function SidePanel() {
                   closeTab={closeTab}
                   unloadTab={unloadTab}
                   toggleMuteTab={toggleMuteTab}
+                  togglePlayPauseTab={togglePlayPauseTab}
                   onContextMenu={handleContextMenu}
                 />
               )
@@ -1091,6 +1109,7 @@ function SidePanel() {
               closeTab={closeTab}
               unloadTab={unloadTab}
               toggleMuteTab={toggleMuteTab}
+              togglePlayPauseTab={togglePlayPauseTab}
               onContextMenu={handleContextMenu}
             />
 

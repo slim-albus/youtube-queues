@@ -74,6 +74,7 @@ interface QueueItemProps {
   closeTab: (tabId: number, e: React.MouseEvent) => void
   unloadTab: (tabId: number, e: React.MouseEvent) => void
   toggleMuteTab: (tabId: number, e: React.MouseEvent) => void
+  togglePlayPauseTab: (tabId: number, e: React.MouseEvent) => void
   onContextMenu: (e: React.MouseEvent, tab: Tab) => void
 }
 
@@ -125,6 +126,7 @@ export function QueueItem({
   closeTab,
   unloadTab,
   toggleMuteTab,
+  togglePlayPauseTab,
   onContextMenu
 }: QueueItemProps) {
   const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null)
@@ -203,7 +205,7 @@ export function QueueItem({
     <section
       aria-label={`${queue.group.title || "Unnamed"} queue`}
       className={cn(
-        "relative min-w-0 mb-1 transition-opacity motion-reduce:transition-none",
+        "relative min-w-0 transition-opacity motion-reduce:transition-none",
         isQueueBeingDragged && "opacity-45"
       )}>
       {isQueueDropTarget && queueDragPosition === "before" && (
@@ -213,12 +215,12 @@ export function QueueItem({
         />
       )}
 
-      {/* Opaque sticky wrapper flush with header (zero gap for tabs to peek through) */}
+      {/* Opaque sticky wrapper flush with header (tight gap between pills, zero peeking) */}
       <div
         className={cn(
           stickyHeaders
-            ? "sticky top-0 z-20 bg-background pt-1.5 pb-1"
-            : "pt-1.5 pb-1"
+            ? "sticky top-0 z-20 bg-background pt-1 pb-0.5"
+            : "pt-1 pb-0.5"
         )}>
         <div
           role="button"
@@ -419,6 +421,7 @@ export function QueueItem({
                 closeTab={closeTab}
                 unloadTab={unloadTab}
                 toggleMuteTab={toggleMuteTab}
+                togglePlayPauseTab={togglePlayPauseTab}
                 onContextMenu={onContextMenu}
               />
             ))}

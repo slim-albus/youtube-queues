@@ -29,7 +29,8 @@ interface FabProps {
 }
 
 /**
- * Sticky bottom status & action toolbar.
+ * Sticky (non-floating) bottom bar preserving the original HUD pill layout:
+ * active/total ~ram | New YT tab | Sleep all | + New Queue
  */
 export function Fab({
   isCreatingQueue,
@@ -50,16 +51,39 @@ export function Fab({
   const showStatsInFab =
     statsDisplayLocation === "fab" || statsDisplayLocation === "both"
 
+  const compactRam = formatRam(ramMb).replace(/\s+/g, "")
+
   return (
-    <footer className="shrink-0 sticky bottom-0 bg-background border-t border-border px-2.5 py-2 z-30">
+    <footer className="relative shrink-0 bg-background border-t border-border px-2.5 py-2 z-30 flex flex-col items-end gap-1.5">
+      {/* Contextual Scroll Mini-Button */}
+      {showScrollHelperButtons && scrollDirection && !isCreatingQueue && (
+        <button
+          type="button"
+          onClick={onScrollClick}
+          aria-label={
+            scrollDirection === "up" ? "Scroll to top" : "Scroll to bottom"
+          }
+          className="absolute -top-9 right-3 bg-popover hover:bg-surface-hover text-muted-foreground hover:text-foreground p-1.5 rounded-full border border-border shadow-md transition-transform active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          title={
+            scrollDirection === "up" ? "Scroll to Top" : "Scroll to Bottom"
+          }>
+          {scrollDirection === "up" ? (
+            <ChevronUp size={15} strokeWidth={1.85} aria-hidden="true" />
+          ) : (
+            <ChevronDown size={15} strokeWidth={1.85} aria-hidden="true" />
+          )}
+        </button>
+      )}
+
+      {/* Creating Queue Input Form */}
       {isCreatingQueue ? (
-        <div className="flex items-center gap-1.5">
+        <div className="w-full flex items-center gap-1 bg-popover p-1 rounded-xl border border-border">
           <input
             autoFocus
             type="text"
             aria-label="New queue name"
-            className="flex-1 min-w-0 bg-input border border-border rounded-lg px-2.5 py-1.5 text-xs text-foreground placeholder:text-muted-foreground/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            placeholder="New queue name..."
+            className="flex-1 min-w-0 bg-input text-xs outline-none px-2.5 py-1.5 text-foreground placeholder:text-muted-foreground rounded-lg border border-border focus-visible:ring-2 focus-visible:ring-ring"
+            placeholder="Queue name..."
             value={newQueueName}
             onChange={(e) => setNewQueueName(e.target.value)}
             onKeyDown={(e) => {
@@ -75,9 +99,9 @@ export function Fab({
             type="button"
             onClick={submitNewQueue}
             aria-label="Create queue"
-            className="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            title="Create queue">
-            <Check size={15} strokeWidth={2.2} aria-hidden="true" />
+            className="text-foreground p-1.5 hover:bg-surface-hover rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            title="Create Queue">
+            <Check size={17} strokeWidth={2} aria-hidden="true" />
           </button>
           <button
             type="button"
@@ -86,88 +110,56 @@ export function Fab({
               setNewQueueName("")
             }}
             aria-label="Cancel creating queue"
-            className="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-secondary hover:bg-surface-active text-muted-foreground hover:text-foreground transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="text-muted-foreground hover:text-destructive p-1.5 hover:bg-surface-hover rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             title="Cancel">
-            <X size={15} strokeWidth={1.85} aria-hidden="true" />
+            <X size={17} strokeWidth={1.85} aria-hidden="true" />
           </button>
         </div>
       ) : (
-        <div className="flex items-center justify-between gap-2">
-          {/* Left: Clean unboxed tabular stats */}
+        /* Docked sticky bar with original pill layout */
+        <div className="w-full flex items-center justify-between gap-2">
           {showStatsInFab ? (
             <div
-              className="flex items-center gap-1.5 text-[11px] text-muted-foreground tabular-nums select-none min-w-0 truncate"
-              title={`${totalTabs} videos • ${loadedTabs} active • Estimated ${formatRam(ramMb)} RAM`}>
-              <span className="font-medium text-foreground">
-                {totalTabs} vids
+              className="flex items-center gap-1.5 text-xs text-muted-foreground select-none tabular-nums min-w-0 truncate"
+              title={`${loadedTabs} active of ${totalTabs} total • Estimated ${compactRam} RAM`}>
+              <span className="font-semibold text-foreground">
+                {loadedTabs}/{totalTabs}
               </span>
-              <span aria-hidden="true" className="opacity-40">
-                ·
-              </span>
-              <span className="text-emerald-500 dark:text-emerald-400 font-medium">
-                {loadedTabs} active
-              </span>
-              <span aria-hidden="true" className="opacity-40">
-                ·
-              </span>
-              <span className="truncate">{formatRam(ramMb)}</span>
+              <span className="font-mono text-[11px]">{compactRam}</span>
             </div>
           ) : (
-            <span className="text-[11px] text-muted-foreground select-none">
-              YouTube Queues
-            </span>
+            <span />
           )}
 
-          {/* Right: Balanced uniform icon buttons (Scroll → Sleep → New YT Tab → New Queue) */}
-          <div className="flex items-center gap-0.5 shrink-0">
-            {showScrollHelperButtons && scrollDirection && (
-              <button
-                type="button"
-                onClick={onScrollClick}
-                aria-label={
-                  scrollDirection === "up"
-                    ? "Scroll to top"
-                    : "Scroll to bottom"
-                }
-                className="w-7 h-7 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-surface-hover transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                title={
-                  scrollDirection === "up"
-                    ? "Scroll to top"
-                    : "Scroll to bottom"
-                }>
-                {scrollDirection === "up" ? (
-                  <ChevronUp size={15} strokeWidth={1.85} aria-hidden="true" />
-                ) : (
-                  <ChevronDown size={15} strokeWidth={1.85} aria-hidden="true" />
-                )}
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={onUnloadAllOtherTabs}
-              aria-label="Sleep all inactive tabs"
-              className="w-7 h-7 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-surface-hover transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              title="Sleep all inactive tabs">
-              <Moon size={15} strokeWidth={1.8} aria-hidden="true" />
-            </button>
-
+          <div className="flex items-center gap-1 shrink-0">
+            {/* New YouTube Tab Quick Action */}
             <button
               type="button"
               onClick={onOpenNewYoutubeTab}
               aria-label="Open new YouTube tab"
-              className="w-7 h-7 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-surface-hover transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="text-muted-foreground hover:text-foreground p-1.5 rounded-full hover:bg-surface-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               title="New YouTube tab">
               <SquarePlus size={15} strokeWidth={1.8} aria-hidden="true" />
             </button>
 
+            {/* Unload All Tabs Quick Action */}
+            <button
+              type="button"
+              onClick={onUnloadAllOtherTabs}
+              aria-label="Unload all tabs"
+              className="text-muted-foreground hover:text-foreground p-1.5 rounded-full hover:bg-surface-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              title="Unload all tabs">
+              <Moon size={15} strokeWidth={1.8} aria-hidden="true" />
+            </button>
+
+            {/* Create Queue Button */}
             <button
               type="button"
               onClick={() => setIsCreatingQueue(true)}
               aria-label="Create new queue"
-              className="ml-0.5 w-7 h-7 inline-flex items-center justify-center rounded-lg bg-brand hover:opacity-90 text-brand-foreground transition-all active:scale-95 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              title="New queue">
-              <Plus size={15} strokeWidth={2.25} aria-hidden="true" />
+              className="bg-brand hover:opacity-90 text-brand-foreground p-1.5 rounded-full shadow-sm transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              title="Create New Queue">
+              <Plus size={16} strokeWidth={2.2} aria-hidden="true" />
             </button>
           </div>
         </div>

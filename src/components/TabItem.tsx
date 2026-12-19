@@ -1,5 +1,5 @@
 import React, { useState } from "react"
-import { Moon, Play, Volume2, VolumeX, X } from "lucide-react"
+import { Moon, Pause, Play, Volume2, VolumeX, X } from "lucide-react"
 
 import { CloseButtonBehavior, TabViewMode } from "../lib/settings"
 import {
@@ -35,6 +35,7 @@ interface TabItemProps {
   closeTab: (tabId: number, e: React.MouseEvent) => void
   unloadTab: (tabId: number, e: React.MouseEvent) => void
   toggleMuteTab: (tabId: number, e: React.MouseEvent) => void
+  togglePlayPauseTab: (tabId: number, e: React.MouseEvent) => void
   onContextMenu: (e: React.MouseEvent, tab: Tab) => void
 }
 
@@ -59,6 +60,7 @@ export function TabItem({
   closeTab,
   unloadTab,
   toggleMuteTab,
+  togglePlayPauseTab,
   onContextMenu
 }: TabItemProps) {
   const [thumbFailed, setThumbFailed] = useState(false)
@@ -220,7 +222,7 @@ export function TabItem({
                     Asleep
                   </span>
                 ) : isPlaying ? (
-                  <span className="text-emerald-500 dark:text-emerald-400 font-medium">
+                  <span className="text-foreground font-medium">
                     Playing
                   </span>
                 ) : (
@@ -233,6 +235,26 @@ export function TabItem({
 
         {/* Right Controls */}
         <div className="flex items-center gap-0.5 shrink-0">
+          {!isAsleep && videoId && (
+            <button
+              type="button"
+              onClick={(e) => togglePlayPauseTab(tab.id!, e)}
+              aria-label={tab.audible ? "Pause video" : "Play video"}
+              className={cn(
+                "p-1 rounded-md hover:bg-background/60 text-foreground transition-all motion-reduce:transition-none focus-visible:opacity-100 focus-visible:pointer-events-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                tab.audible
+                  ? "opacity-90"
+                  : "opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto"
+              )}
+              title={tab.audible ? "Pause" : "Play"}>
+              {tab.audible ? (
+                <Pause size={12.5} strokeWidth={1.85} aria-hidden="true" />
+              ) : (
+                <Play size={12.5} strokeWidth={1.85} aria-hidden="true" />
+              )}
+            </button>
+          )}
+
           {showAudioIndicator && (tab.audible || isMuted) && (
             <button
               type="button"
@@ -255,7 +277,7 @@ export function TabItem({
                   size={13}
                   strokeWidth={1.75}
                   aria-hidden="true"
-                  className="text-emerald-500 dark:text-emerald-400"
+                  className="text-foreground"
                 />
               )}
             </button>

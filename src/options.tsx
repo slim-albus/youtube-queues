@@ -61,7 +61,7 @@ function Options() {
             </h1>
           </div>
           {savedFlash && (
-            <span className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500 dark:text-emerald-400">
+            <span className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-0.5 rounded-full bg-surface-active text-foreground border border-border">
               <Check size={12} strokeWidth={2.25} aria-hidden="true" />
               Saved
             </span>
