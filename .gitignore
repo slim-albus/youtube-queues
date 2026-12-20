@@ -30,8 +30,9 @@ notes/
 .plasmo
 
 # typescript
-.tsbuildinfo
+*.tsbuildinfo
 
 # skills
 .gemini
 .gemini/*
+.agents/skills

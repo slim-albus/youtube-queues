@@ -1,24 +1,65 @@
-name: "Build & Release Extension"
+name: "CI & Release"
 
 on:
   push:
+    branches:
+      - "**"
     tags:
       - "v*"
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/v') }}
 
 jobs:
-  release:
-    name: "Build & Package Extension"
+  check:
+    name: "Typecheck & Build (Chrome + Firefox)"
     runs-on: ubuntu-latest
 
     steps:
       - name: "Checkout repository"
         uses: actions/checkout@v4
 
-      - name: "Setup Bun environment"
+      - name: "Setup Bun"
+        uses: oven-sh/setup-bun@v2
+
+      - name: "Install dependencies"
+        run: bun install --frozen-lockfile
+
+      - name: "Run bun check"
+        run: bun run check
+
+  release:
+    name: "Package & Release Zips"
+    needs: check
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: "Checkout repository"
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: "Verify tag is on main"
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          git fetch origin main:refs/remotes/origin/main
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::Tag ${GITHUB_REF_NAME} must point to a commit on main."
+            exit 1
+          fi
+
+      - name: "Setup Bun"
         uses: oven-sh/setup-bun@v2
 
       - name: "Install dependencies"
@@ -34,21 +75,21 @@ jobs:
         id: prepare_assets
         run: |
           mkdir -p dist
-          TAG_NAME="${GITHUB_REF_NAME:-v1.0.0}"
+          TAG_NAME="${GITHUB_REF_NAME:-v$(node -p "require('./package.json').version")}"
           cp build/chrome-mv3-prod.zip "dist/youtube-queues-${TAG_NAME}-chrome.zip"
           cp build/firefox-mv3-prod.zip "dist/youtube-queues-${TAG_NAME}-firefox.zip"
           echo "tag_name=${TAG_NAME}" >> "$GITHUB_OUTPUT"
           ls -lh dist/
 
-      - name: "Upload Artifacts to Workflow Run"
+      - name: "Upload Zip Artifacts"
         uses: actions/upload-artifact@v4
         with:
-          name: youtube-queues-packages
+          name: youtube-queues-${{ steps.prepare_assets.outputs.tag_name }}
           path: dist/*.zip
           if-no-files-found: error
 
       - name: "Publish GitHub Release"
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           name: "Release ${{ steps.prepare_assets.outputs.tag_name }}"
@@ -59,17 +100,15 @@ jobs:
 
             #### Chrome / Brave / Edge / Opera / Vivaldi (Unpacked Mode)
             1. Download `youtube-queues-${{ steps.prepare_assets.outputs.tag_name }}-chrome.zip`.
-            2. Extract (unzip) the zip file into a folder on your computer.
-            3. Open your browser and navigate to `chrome://extensions/` (or `edge://extensions/`, `brave://extensions/`).
-            4. Enable **Developer mode** toggle in the top-right corner.
-            5. Click **Load unpacked** (top-left) and select the extracted folder.
-            6. Open YouTube and click the extension icon to launch your Queues sidepanel.
+            2. Extract (unzip) the archive into a folder.
+            3. Open `chrome://extensions/` (or `edge://extensions/`, `brave://extensions/`).
+            4. Enable **Developer mode** (top-right).
+            5. Click **Load unpacked** and select the extracted folder.
+            6. Open YouTube and click the extension icon to open the YouTube Queues side panel.
 
             #### Mozilla Firefox (Temporary Add-on Mode)
             > Requires Firefox 138+ for native tab group support.
             1. Download `youtube-queues-${{ steps.prepare_assets.outputs.tag_name }}-firefox.zip`.
-            2. Extract (unzip) the zip file into a folder.
-            3. Navigate to `about:debugging#/runtime/this-firefox` in Firefox.
-            4. Click **Load Temporary Add-on...**.
-            5. Select the `manifest.json` file inside the extracted folder.
-
+            2. Extract (unzip) the archive into a folder.
+            3. Open `about:debugging#/runtime/this-firefox`.
+            4. Click **Load Temporary Add-on...** and select `manifest.json` from the extracted folder.

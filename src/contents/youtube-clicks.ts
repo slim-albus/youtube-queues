@@ -1,29 +1,72 @@
 import type { PlasmoCSConfig } from "plasmo"
-import { defaultSettings, AppSettings } from "../lib/settings"
+
+import { extractPlaylistFromDocument } from "../lib/playlist"
+import { AppSettings, defaultSettings } from "../lib/settings"
+import { extractVideoId } from "../lib/utils"
 
 export const config: PlasmoCSConfig = {
   matches: ["*://*.youtube.com/*"],
-  all_frames: false
+  all_frames: false,
+  run_at: "document_start"
 }
 
 // In-memory cached settings for zero-latency synchronous click decisions
-let cachedSettings: AppSettings = defaultSettings
+let cachedSettings: AppSettings = { ...defaultSettings }
 
 chrome.storage.sync.get(defaultSettings, (items) => {
-  cachedSettings = { ...defaultSettings, ...(items as AppSettings) }
+  cachedSettings = { ...defaultSettings, ...(items as Partial<AppSettings>) }
 })
 
-chrome.storage.onChanged.addListener(() => {
+chrome.storage.onChanged.addListener((_changes, areaName) => {
+  if (areaName !== "sync") return
   chrome.storage.sync.get(defaultSettings, (items) => {
-    cachedSettings = { ...defaultSettings, ...(items as AppSettings) }
+    cachedSettings = { ...defaultSettings, ...(items as Partial<AppSettings>) }
   })
 })
 
-// Respond to memory inspection requests from the side panel
-chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+function getMainVideo(): HTMLVideoElement | null {
+  return (
+    document.querySelector<HTMLVideoElement>("video.html5-main-video") ||
+    document.querySelector<HTMLVideoElement>("video")
+  )
+}
+
+function getPageAvatarOrImage(): string | null {
+  const selectors = [
+    "yt-avatar-shape img",
+    "ytd-c4-tabbed-header-renderer #avatar img",
+    "#channel-header-container img#img",
+    "yt-img-shadow#avatar img",
+    "yt-page-header-view-model img"
+  ]
+  for (const selector of selectors) {
+    const el = document.querySelector<HTMLImageElement>(selector)
+    const src = el?.currentSrc || el?.src
+    if (src && src.startsWith("http") && !src.includes("data:")) {
+      return src
+    }
+  }
+
+  const imageSrc = document
+    .querySelector<HTMLLinkElement>('link[rel="image_src"]')
+    ?.href?.trim()
+  if (imageSrc && imageSrc.startsWith("http")) return imageSrc
+
+  const ogImage = document
+    .querySelector<HTMLMetaElement>('meta[property="og:image"]')
+    ?.content?.trim()
+  if (ogImage && ogImage.startsWith("http")) return ogImage
+
+  return null
+}
+
+// Respond to memory, metadata, and playback control requests from the side panel
+chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
   if (request.action === "getMemory") {
-    const perf = window.performance as any
-    if (perf && perf.memory) {
+    const perf = window.performance as Performance & {
+      memory?: { usedJSHeapSize: number; totalJSHeapSize: number }
+    }
+    if (perf.memory) {
       sendResponse({
         usedJSHeapSize: perf.memory.usedJSHeapSize,
         totalJSHeapSize: perf.memory.totalJSHeapSize
@@ -33,103 +76,204 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     }
     return true
   }
+
+  if (request.action === "getPageImage") {
+    sendResponse({ imageUrl: getPageAvatarOrImage() })
+    return true
+  }
+
+  if (request.action === "getPlaylistVideos") {
+    sendResponse({ playlist: extractPlaylistFromDocument(document) })
+    return true
+  }
+
+  if (request.action === "getPlaybackState") {
+    const video = getMainVideo()
+    sendResponse({
+      hasVideo: Boolean(video),
+      paused: video ? video.paused : true
+    })
+    return true
+  }
+
+  if (request.action === "pauseVideo") {
+    const video = getMainVideo()
+    if (video && !video.paused) {
+      video.pause()
+    }
+    sendResponse({ success: true })
+    return true
+  }
+
+  if (request.action === "togglePlayPause") {
+    const video = getMainVideo()
+    if (!video) {
+      sendResponse({ success: false })
+      return true
+    }
+    if (video.paused) {
+      video
+        .play()
+        .then(() => {
+          sendResponse({ success: true, paused: false })
+        })
+        .catch(() => {
+          sendResponse({ success: true, paused: video.paused })
+        })
+    } else {
+      video.pause()
+      sendResponse({ success: true, paused: true })
+    }
+    return true
+  }
 })
 
-// Extract YouTube video ID from URL
-function getVideoId(url: URL): string | null {
-  if (url.pathname === "/watch") {
-    return url.searchParams.get("v")
+// Notify side panel and background immediately when the active video plays, pauses, or ends
+function emitPlaybackState(target: EventTarget | null) {
+  if (!(target instanceof HTMLVideoElement)) return
+  const mainVideo = document.querySelector("video.html5-main-video")
+  if (mainVideo && target !== mainVideo) return
+  try {
+    chrome.runtime
+      .sendMessage({
+        action: "playbackStateChanged",
+        paused: target.paused
+      })
+      .catch(() => {})
+  } catch {
+    // Extension context invalidated or sidepanel closed
   }
-  if (url.pathname.startsWith("/shorts/")) {
-    return url.pathname.split("/")[2] || null
-  }
-  return null
 }
 
-document.addEventListener(
+window.addEventListener("play", (e) => emitPlaybackState(e.target), true)
+window.addEventListener("pause", (e) => emitPlaybackState(e.target), true)
+window.addEventListener("ended", (e) => emitPlaybackState(e.target), true)
+
+interface ResolvedVideoLink {
+  url: URL
+  cleanUrl: URL
+}
+
+function findAnchorFromEvent(e: MouseEvent): {
+  anchor: HTMLAnchorElement | null
+  isPlaylistPanelItem: boolean
+} {
+  const path = e.composedPath()
+  let anchor: HTMLAnchorElement | null = null
+  let isPlaylistPanelItem = false
+
+  for (const el of path) {
+    if (el instanceof HTMLElement) {
+      const tag = el.tagName.toLowerCase()
+      if (
+        tag === "ytd-playlist-panel-video-renderer" ||
+        el.classList.contains("ytd-playlist-panel-video-renderer")
+      ) {
+        isPlaylistPanelItem = true
+      }
+      // Keep the FIRST (innermost) anchor with a valid href
+      if (!anchor && tag === "a" && (el as HTMLAnchorElement).href) {
+        anchor = el as HTMLAnchorElement
+      }
+    }
+  }
+
+  // Fallback for overlays inside search results/cards
+  if (!anchor && e.target instanceof Element) {
+    const closest = e.target.closest<HTMLAnchorElement>("a[href]")
+    if (closest) anchor = closest
+  }
+
+  return { anchor, isPlaylistPanelItem }
+}
+
+function resolveVideoLink(e: MouseEvent): ResolvedVideoLink | null {
+  const { anchor, isPlaylistPanelItem } = findAnchorFromEvent(e)
+  if (!anchor || !anchor.href) return null
+
+  let url: URL
+  try {
+    url = new URL(anchor.href, window.location.origin)
+  } catch {
+    return null
+  }
+
+  if (!url.hostname.includes("youtube.com") && url.hostname !== "youtu.be") {
+    return null
+  }
+
+  const videoId = extractVideoId(url.href)
+  if (!videoId) return null
+
+  // Allow timestamp links within the currently playing video
+  const currentVideoId = extractVideoId(window.location.href)
+  const isSameVideo = currentVideoId && currentVideoId === videoId
+  const hasTimestamp = url.searchParams.has("t") || url.hash.includes("t=")
+  if (isSameVideo && hasTimestamp) {
+    return null
+  }
+
+  // Respect Mix, Channel Upload, and Playlist Sidebar settings
+  const listId = url.searchParams.get("list")
+  if (listId) {
+    const isMix = listId.startsWith("RD")
+    const isChannelUploads = listId.startsWith("UL")
+    const isRegularPlaylist = !isMix && !isChannelUploads
+
+    if (isMix && !cachedSettings.queueMixVideos) return null
+    if (isChannelUploads && !cachedSettings.queueChannelUploadVideos) return null
+    if (
+      isRegularPlaylist &&
+      isPlaylistPanelItem &&
+      !cachedSettings.queuePlaylistSidebarVideos
+    ) {
+      return null
+    }
+  }
+
+  const cleanUrl = new URL(`https://www.youtube.com/watch?v=${videoId}`)
+  if (hasTimestamp) {
+    const t = url.searchParams.get("t")
+    if (t) cleanUrl.searchParams.set("t", t)
+  }
+  if (listId) {
+    cleanUrl.searchParams.set("list", listId)
+    const index = url.searchParams.get("index")
+    if (index) cleanUrl.searchParams.set("index", index)
+  }
+
+  return { url, cleanUrl }
+}
+
+function dispatchBehavior(
+  behavior: "background" | "new_active" | "same_tab",
+  resolved: ResolvedVideoLink
+): void {
+  if (behavior === "same_tab") {
+    window.location.href = resolved.url.href
+  } else if (behavior === "new_active") {
+    chrome.runtime.sendMessage({
+      action: "openTab",
+      url: resolved.cleanUrl.href,
+      active: true
+    })
+  } else if (behavior === "background") {
+    chrome.runtime.sendMessage({
+      action: "openBackground",
+      url: resolved.cleanUrl.href
+    })
+  }
+}
+
+// Primary left-click interception on window capture phase (runs ahead of YouTube SPA router)
+window.addEventListener(
   "click",
   (e) => {
-    // Only intercept primary left clicks (button 0)
     if (e.button !== 0) return
 
-    // Find the anchor element traversing shadow DOM boundaries via composedPath
-    const path = e.composedPath()
-    let anchor: HTMLAnchorElement | null = null
-    let isPlaylistPanelItem = false
+    const resolved = resolveVideoLink(e)
+    if (!resolved) return
 
-    for (const el of path) {
-      if (el instanceof HTMLElement) {
-        if (
-          el.tagName.toLowerCase() === "ytd-playlist-panel-video-renderer" ||
-          el.classList.contains("ytd-playlist-panel-video-renderer")
-        ) {
-          isPlaylistPanelItem = true
-        }
-      }
-      if (el instanceof HTMLAnchorElement && el.href) {
-        anchor = el
-      }
-    }
-
-    if (!anchor || !anchor.href) return
-
-    let url: URL
-    try {
-      url = new URL(anchor.href, window.location.origin)
-    } catch {
-      return
-    }
-
-    // Only handle YouTube links
-    if (!url.hostname.includes("youtube.com") && url.hostname !== "youtu.be") return
-
-    const videoId = getVideoId(url)
-    if (!videoId) {
-      // Non-video links (channel pages, settings, etc.) follow default behavior
-      return
-    }
-
-    // Check if it's a timestamp link on the current video
-    const currentUrl = new URL(window.location.href)
-    const currentVideoId = getVideoId(currentUrl)
-    const isSameVideo = currentVideoId && currentVideoId === videoId
-    const hasTimestamp = url.searchParams.has("t") || url.hash.includes("t=")
-
-    if (isSameVideo && hasTimestamp) {
-      // Allow video player timestamp seeking within the same tab
-      return
-    }
-
-    // Check playlist / mix parameters
-    const listId = url.searchParams.get("list")
-    if (listId) {
-      const isMix = listId.startsWith("RD")
-      const isChannelUploads = listId.startsWith("UL")
-      const isRegularPlaylist = !isMix && !isChannelUploads
-
-      // Decision logic based on user settings
-      if (isMix && !cachedSettings.queueMixVideos) {
-        return // Let default mix play in tab
-      }
-      if (isChannelUploads && !cachedSettings.queueChannelUploadVideos) {
-        return // Let default channel upload play in tab
-      }
-      if (isRegularPlaylist && isPlaylistPanelItem && !cachedSettings.queuePlaylistSidebarVideos) {
-        return // Let default playlist sidebar play in tab
-      }
-      if (isRegularPlaylist && !isPlaylistPanelItem && !cachedSettings.queuePlaylistSidebarVideos) {
-        return // Let default playlist play in tab
-      }
-    }
-
-    // Clean video URL for queuing
-    const cleanUrl = new URL(`https://www.youtube.com/watch?v=${videoId}`)
-    if (hasTimestamp) {
-      const t = url.searchParams.get("t")
-      if (t) cleanUrl.searchParams.set("t", t)
-    }
-
-    // Stop default navigation and YouTube SPA router
     e.preventDefault()
     e.stopPropagation()
     e.stopImmediatePropagation()
@@ -139,20 +283,26 @@ document.addEventListener(
       ? cachedSettings.ctrlClickBehavior
       : cachedSettings.leftClickBehavior
 
-    if (behavior === "same_tab") {
-      window.location.href = url.href
-    } else if (behavior === "new_active") {
-      chrome.runtime.sendMessage({
-        action: "openTab",
-        url: cleanUrl.href,
-        active: true
-      })
-    } else if (behavior === "background") {
-      chrome.runtime.sendMessage({
-        action: "openBackground",
-        url: cleanUrl.href
-      })
-    }
+    dispatchBehavior(behavior, resolved)
   },
-  true // Capture phase
+  true
+)
+
+// Middle-click (auxclick) interception on window capture phase
+window.addEventListener(
+  "auxclick",
+  (e) => {
+    if (e.button !== 1) return
+    if (cachedSettings.middleClickBehavior === "default") return
+
+    const resolved = resolveVideoLink(e)
+    if (!resolved) return
+
+    e.preventDefault()
+    e.stopPropagation()
+    e.stopImmediatePropagation()
+
+    dispatchBehavior(cachedSettings.middleClickBehavior, resolved)
+  },
+  true
 )

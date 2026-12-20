@@ -3,66 +3,188 @@
 @tailwind utilities;
 
 @layer base {
-  :root {
-    --background: 0 0% 100%;
-    --foreground: 222.2 84% 4.9%;
+  /* Light theme */
+  :root,
+  .light {
+    --background: 218 25% 95%;
+    --foreground: 220 14% 14%;
 
     --card: 0 0% 100%;
-    --card-foreground: 222.2 84% 4.9%;
+    --card-foreground: 220 14% 14%;
+    --card-header: 218 20% 91%;
+
+    --surface-hover: 218 20% 89%;
+    --surface-active: 218 20% 85%;
 
     --popover: 0 0% 100%;
-    --popover-foreground: 222.2 84% 4.9%;
+    --popover-foreground: 220 14% 14%;
 
-    --primary: 222.2 47.4% 11.2%;
-    --primary-foreground: 210 40% 98%;
+    --brand: 0 80% 50%;
+    --brand-foreground: 0 0% 100%;
 
-    --secondary: 210 40% 96.1%;
-    --secondary-foreground: 222.2 47.4% 11.2%;
+    --primary: 220 14% 14%;
+    --primary-foreground: 0 0% 100%;
 
-    --muted: 210 40% 96.1%;
-    --muted-foreground: 215.4 16.3% 46.9%;
+    --secondary: 218 18% 89%;
+    --secondary-foreground: 220 14% 14%;
 
-    --accent: 210 40% 96.1%;
-    --accent-foreground: 222.2 47.4% 11.2%;
+    --muted: 218 18% 90%;
+    --muted-foreground: 218 9% 40%;
 
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 210 40% 98%;
+    --accent: 218 20% 89%;
+    --accent-foreground: 220 14% 14%;
 
-    --border: 214.3 31.8% 91.4%;
-    --input: 214.3 31.8% 91.4%;
-    --ring: 222.2 84% 4.9%;
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 100%;
+
+    --border: 218 16% 84%;
+    --input: 0 0% 100%;
+    --ring: 217 89% 56%;
+
+    --scrollbar-track: 218 25% 95%;
+    --scrollbar-thumb: 218 12% 72%;
+    --scrollbar-thumb-hover: 218 10% 56%;
 
     --radius: 0.5rem;
+    color-scheme: light;
   }
 
+  /* Auto dark fallback (YouTube Black) when Chrome reports prefers-color-scheme: dark */
+  @media (prefers-color-scheme: dark) {
+    :root:not(.light):not(.theme-chrome-dark) {
+      --background: 0 0% 6%; /* #0f0f0f YouTube Black */
+      --foreground: 0 0% 95%; /* #f1f1f1 */
+
+      --card: 0 0% 11%; /* #1c1c1c */
+      --card-foreground: 0 0% 95%;
+      --card-header: 0 0% 15%; /* #262626 */
+
+      --surface-hover: 0 0% 13%; /* #212121 */
+      --surface-active: 0 0% 16%; /* #292929 */
+
+      --popover: 0 0% 11%; /* #1c1c1c */
+      --popover-foreground: 0 0% 95%;
+
+      --brand: 0 100% 50%; /* #ff0000 */
+      --brand-foreground: 0 0% 100%;
+
+      --primary: 0 0% 95%;
+      --primary-foreground: 0 0% 6%;
+
+      --secondary: 0 0% 15%;
+      --secondary-foreground: 0 0% 95%;
+
+      --muted: 0 0% 15%;
+      --muted-foreground: 0 0% 67%; /* #ababab */
+
+      --accent: 0 0% 16%;
+      --accent-foreground: 0 0% 95%;
+
+      --destructive: 0 72% 58%;
+      --destructive-foreground: 0 0% 100%;
+
+      --border: 0 0% 18%; /* #2e2e2e */
+      --input: 0 0% 9%; /* #171717 */
+      --ring: 0 0% 65%;
+
+      --scrollbar-track: 0 0% 6%;
+      --scrollbar-thumb: 0 0% 24%;
+      --scrollbar-thumb-hover: 0 0% 38%;
+
+      --radius: 0.5rem;
+      color-scheme: dark;
+    }
+  }
+
+  /* Explicit YouTube Black theme (default) */
+  .theme-youtube-dark {
+    --background: 0 0% 6%; /* #0f0f0f */
+    --foreground: 0 0% 95%; /* #f1f1f1 */
+
+    --card: 0 0% 11%; /* #1c1c1c */
+    --card-foreground: 0 0% 95%;
+    --card-header: 0 0% 15%; /* #262626 */
+
+    --surface-hover: 0 0% 13%; /* #212121 */
+    --surface-active: 0 0% 16%; /* #292929 */
+
+    --popover: 0 0% 11%; /* #1c1c1c */
+    --popover-foreground: 0 0% 95%;
+
+    --brand: 0 100% 50%; /* #ff0000 */
+    --brand-foreground: 0 0% 100%;
+
+    --primary: 0 0% 95%;
+    --primary-foreground: 0 0% 6%;
+
+    --secondary: 0 0% 15%;
+    --secondary-foreground: 0 0% 95%;
+
+    --muted: 0 0% 15%;
+    --muted-foreground: 0 0% 67%; /* #ababab */
+
+    --accent: 0 0% 16%;
+    --accent-foreground: 0 0% 95%;
+
+    --destructive: 0 72% 58%;
+    --destructive-foreground: 0 0% 100%;
+
+    --border: 0 0% 18%; /* #2e2e2e */
+    --input: 0 0% 9%; /* #171717 */
+    --ring: 0 0% 65%;
+
+    --scrollbar-track: 0 0% 6%;
+    --scrollbar-thumb: 0 0% 24%;
+    --scrollbar-thumb-hover: 0 0% 38%;
+
+    --radius: 0.5rem;
+    color-scheme: dark;
+  }
+
+  /* Explicit Chrome Vertical Tabs Dark theme */
+  .theme-chrome-dark,
   .dark {
-    --background: 222.2 84% 4.9%;
-    --foreground: 210 40% 98%;
+    --background: 218 17% 13%; /* #1c2027 */
+    --foreground: 220 14% 93%;
 
-    --card: 222.2 84% 4.9%;
-    --card-foreground: 210 40% 98%;
+    --card: 220 14% 16%;
+    --card-foreground: 220 14% 93%;
+    --card-header: 224 9% 24%;
 
-    --popover: 222.2 84% 4.9%;
-    --popover-foreground: 210 40% 98%;
+    --surface-hover: 220 13% 19%;
+    --surface-active: 224 9% 24%; /* #383b43 */
 
-    --primary: 210 40% 98%;
-    --primary-foreground: 222.2 47.4% 11.2%;
+    --popover: 220 14% 16%;
+    --popover-foreground: 220 14% 93%;
 
-    --secondary: 217.2 32.6% 17.5%;
-    --secondary-foreground: 210 40% 98%;
+    --brand: 0 84% 58%;
+    --brand-foreground: 0 0% 100%;
 
-    --muted: 217.2 32.6% 17.5%;
-    --muted-foreground: 215 20.2% 65.1%;
+    --primary: 220 14% 93%;
+    --primary-foreground: 218 17% 13%;
 
-    --accent: 217.2 32.6% 17.5%;
-    --accent-foreground: 210 40% 98%;
+    --secondary: 222 12% 21%;
+    --secondary-foreground: 220 14% 93%;
 
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 210 40% 98%;
+    --muted: 222 12% 21%;
+    --muted-foreground: 216 7% 66%;
 
-    --border: 217.2 32.6% 17.5%;
-    --input: 217.2 32.6% 17.5%;
-    --ring: 212.7 26.8% 83.9%;
+    --accent: 224 9% 24%;
+    --accent-foreground: 220 14% 93%;
+
+    --destructive: 0 72% 62%;
+    --destructive-foreground: 0 0% 100%;
+
+    --border: 223 13% 21%;
+    --input: 220 15% 11%;
+    --ring: 224 100% 82%;
+
+    --scrollbar-track: 218 17% 13%;
+    --scrollbar-thumb: 222 10% 28%;
+    --scrollbar-thumb-hover: 222 10% 40%;
+
+    --radius: 0.5rem;
+    color-scheme: dark;
   }
 }
 
@@ -70,26 +192,137 @@
   * {
     @apply border-border;
   }
+  html,
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground antialiased;
+    margin: 0;
+    padding: 0;
+    overflow-x: hidden;
   }
 }
 
-/* Custom Scrollbar for YouTube Dark Theme */
+/* Minimal scrollbar */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 0px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #0f0f0f; 
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #3f3f3f; 
-  border-radius: 4px;
+  background: hsl(var(--scrollbar-thumb));
+  border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #71717a; 
+  background: hsl(var(--scrollbar-thumb-hover));
+}
+
+/* Smooth GPU-friendly sidebar animations */
+@keyframes ytq-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.95) translateY(-2px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes ytq-slide-down {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ytq-view-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ytq-toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+.ytq-pop {
+  animation: ytq-pop-in 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  transform-origin: top center;
+}
+
+.ytq-slide-down {
+  animation: ytq-slide-down 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.ytq-view-in {
+  animation: ytq-view-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.ytq-toast {
+  animation: ytq-toast-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.ytq-collapse {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition:
+    grid-template-rows 200ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity 160ms ease;
+}
+
+.ytq-collapse[data-collapsed="true"] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+
+.ytq-collapse > div {
+  overflow: hidden;
+  min-height: 0;
+}
+
+/* Skip layout/paint work for off-screen tab rows (huge win on 100s–1000s of tabs) */
+.ytq-tab-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 44px;
+}
+
+.ytq-tab-row-compact {
+  contain-intrinsic-size: auto 32px;
+}
+
+.ytq-queue {
+  contain: style;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ytq-pop,
+  .ytq-slide-down,
+  .ytq-view-in,
+  .ytq-toast {
+    animation: none;
+  }
+  .ytq-collapse {
+    transition: none;
+  }
 }

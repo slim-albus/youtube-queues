@@ -1,16 +1,23 @@
 export type ClickBehavior = "background" | "new_active" | "same_tab"
+export type MiddleClickBehavior = "background" | "new_active" | "default"
 export type CloseButtonBehavior = "unload_then_close" | "close"
-export type StatsDisplayLocation = "fab" | "header" | "both"
 export type DuplicateCheckBehavior = "focus_existing" | "allow"
+export type TabViewMode = "compact" | "detailed"
+export type ThemeMode = "youtube_dark" | "chrome_dark" | "light" | "system"
+export type NewYoutubeTabLocation = "outside_group" | "beside_active"
 
 export interface AppSettings {
   // Video Link Behavior
   leftClickBehavior: ClickBehavior
   ctrlClickBehavior: ClickBehavior
+  middleClickBehavior: MiddleClickBehavior
   duplicateCheckBehavior: DuplicateCheckBehavior
+  openExternalLinksOutsideGroup: boolean
+  newYoutubeTabLocation: NewYoutubeTabLocation
   queueMixVideos: boolean
   queueChannelUploadVideos: boolean
   queuePlaylistSidebarVideos: boolean
+  pauseOtherVideos: boolean
 
   // Memory Management
   maxActiveTabs: number
@@ -18,48 +25,75 @@ export interface AppSettings {
   closeButtonBehavior: CloseButtonBehavior
 
   // Interface & Appearance
-  statsDisplayLocation: StatsDisplayLocation
+  theme: ThemeMode
+  tabViewMode: TabViewMode
   showAudioIndicator: boolean
   stickyQueueHeaders: boolean
   showScrollHelperButtons: boolean
-  autoScrollToActiveTab: boolean
+  showQueueColorTint: boolean
   autoScrollOnDrag: boolean
+  openBrowserGroupOnExpand: boolean
   keepBrowserGroupsCollapsed: boolean
 }
 
 export const defaultSettings: AppSettings = {
   leftClickBehavior: "background",
   ctrlClickBehavior: "same_tab",
+  middleClickBehavior: "background",
   duplicateCheckBehavior: "focus_existing",
+  openExternalLinksOutsideGroup: true,
+  newYoutubeTabLocation: "outside_group",
   queueMixVideos: true,
   queueChannelUploadVideos: true,
-  queuePlaylistSidebarVideos: true,
+  queuePlaylistSidebarVideos: false,
+  pauseOtherVideos: false,
 
   maxActiveTabs: 5,
   autoUnload: true,
   closeButtonBehavior: "unload_then_close",
 
-  statsDisplayLocation: "fab",
+  theme: "youtube_dark",
+  tabViewMode: "detailed",
   showAudioIndicator: true,
   stickyQueueHeaders: true,
   showScrollHelperButtons: true,
-  autoScrollToActiveTab: true,
+  showQueueColorTint: true,
   autoScrollOnDrag: true,
+  openBrowserGroupOnExpand: true,
   keepBrowserGroupsCollapsed: false
 }
 
 export async function getSettings(): Promise<AppSettings> {
   return new Promise((resolve) => {
     chrome.storage.sync.get(defaultSettings, (items) => {
-      resolve(items as AppSettings)
+      resolve({ ...defaultSettings, ...(items as Partial<AppSettings>) })
     })
   })
 }
 
-export async function updateSettings(updates: Partial<AppSettings>): Promise<void> {
+export async function updateSettings(
+  updates: Partial<AppSettings>
+): Promise<void> {
   return new Promise((resolve) => {
     chrome.storage.sync.set(updates, () => {
       resolve()
     })
   })
+}
+
+export function applyThemeClass(theme: ThemeMode | "dark"): void {
+  const root = document.documentElement
+  root.classList.remove(
+    "dark",
+    "light",
+    "theme-youtube-dark",
+    "theme-chrome-dark"
+  )
+  if (theme === "youtube_dark") {
+    root.classList.add("theme-youtube-dark")
+  } else if (theme === "chrome_dark" || theme === "dark") {
+    root.classList.add("theme-chrome-dark")
+  } else if (theme === "light") {
+    root.classList.add("light")
+  }
 }

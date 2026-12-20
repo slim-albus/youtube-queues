@@ -1,8 +1,8 @@
 {
   "name": "youtube-queues",
-  "displayName": "YouTube Queues - Smart Watch Queue & Tab Manager",
+  "displayName": "YouTube Queues",
   "version": "1.0.0",
-  "description": "Organize YouTube videos into categorized, color-coded watch queues with tab groups, auto-discarding memory savings, and 1-click controls.",
+  "description": "Organize YouTube tabs into queues with auto-sleeping to save memory.",
   "author": "Brooks <brookayneabeba@gmail.com>",
   "license": "MIT",
   "scripts": {
@@ -11,6 +11,8 @@
     "build": "plasmo build",
     "build:chrome": "plasmo build --target=chrome-mv3",
     "build:firefox": "plasmo build --target=firefox-mv3",
+    "typecheck": "tsc --noEmit",
+    "check": "bun run typecheck && bun run build:chrome && bun run build:firefox",
     "package": "bun run build:chrome && plasmo package --target=chrome-mv3",
     "package:chrome": "bun run build:chrome && plasmo package --target=chrome-mv3",
     "package:firefox": "bun run build:firefox && plasmo package --target=firefox-mv3",
@@ -42,7 +44,8 @@
       "tabs",
       "tabGroups",
       "storage",
-      "contextMenus"
+      "contextMenus",
+      "bookmarks"
     ],
     "host_permissions": [
       "*://*.youtube.com/*",
