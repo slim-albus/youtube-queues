@@ -450,12 +450,56 @@ async function manageRam(): Promise<void> {
 const managedCreations = new Set<number>()
 const inFlightVideoIds = new Set<string>()
 
+async function pauseOtherYoutubeTabs(
+  sourceTabId: number,
+  forcePauseOthers = false
+): Promise<void> {
+  const settings = await getCachedSettings()
+  if (!settings.pauseOtherVideos) return
+
+  const [allTabs, focusedWindow] = await Promise.all([
+    chrome.tabs.query({ url: "*://*.youtube.com/*" }),
+    chrome.windows.getLastFocused().catch(() => null)
+  ])
+  const focusedWindowId = focusedWindow?.focused ? focusedWindow.id : undefined
+
+  for (const tab of allTabs) {
+    if (!tab.id || tab.id === sourceTabId || tab.discarded) continue
+    // Never pause the tab the user is actively viewing in the focused window
+    if (
+      !forcePauseOthers &&
+      focusedWindowId !== undefined &&
+      tab.windowId === focusedWindowId &&
+      tab.active
+    ) {
+      continue
+    }
+    chrome.tabs
+      .sendMessage(tab.id, { action: "pauseVideo", force: forcePauseOthers })
+      .catch(() => {})
+  }
+}
+
 chrome.tabs.onActivated.addListener(async (activeInfo) => {
   clearPendingDiscard(activeInfo.tabId)
   try {
     const tab = await chrome.tabs.get(activeInfo.tabId)
     if (isYoutubeUrl(tab.url || tab.pendingUrl)) {
       markTabAsUsed(activeInfo.tabId)
+      // If the user switches to a tab that is already playing, pause other tabs
+      if (!tab.discarded) {
+        const settings = await getCachedSettings()
+        if (settings.pauseOtherVideos) {
+          chrome.tabs
+            .sendMessage(activeInfo.tabId, { action: "getPlaybackState" })
+            .then((res) => {
+              if (res?.hasVideo && !res.paused) {
+                void pauseOtherYoutubeTabs(activeInfo.tabId, false)
+              }
+            })
+            .catch(() => {})
+        }
+      }
     }
     if (
       tab.groupId !== undefined &&
@@ -1125,23 +1169,31 @@ chrome.contextMenus.onClicked.addListener(async (info) => {
 
 // Handle manual tab opening and control messages
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-  // Pause other playing YouTube videos when the active video starts playing (if enabled)
+  // Pause other playing YouTube videos when the active video or a sidepanel-triggered video plays
   if (
     request.action === "playbackStateChanged" &&
     request.paused === false &&
-    sender.tab?.id &&
-    sender.tab.active === true
+    sender.tab?.id
   ) {
-    ;(async () => {
-      const settings = await getCachedSettings()
-      if (!settings.pauseOtherVideos) return
-      const allTabs = await chrome.tabs.query({ url: "*://*.youtube.com/*" })
-      for (const tab of allTabs) {
-        if (tab.id && tab.id !== sender.tab!.id && !tab.discarded) {
-          chrome.tabs.sendMessage(tab.id, { action: "pauseVideo" }).catch(() => {})
+    const userInitiated = Boolean(request.userInitiated)
+    if (userInitiated || sender.tab.active === true) {
+      void (async () => {
+        if (!userInitiated) {
+          const focusedWindow = await chrome.windows
+            .getLastFocused()
+            .catch(() => null)
+          // Ignore play events from an unfocused background window's active tab
+          if (
+            focusedWindow?.focused &&
+            focusedWindow.id !== undefined &&
+            sender.tab!.windowId !== focusedWindow.id
+          ) {
+            return
+          }
         }
-      }
-    })()
+        await pauseOtherYoutubeTabs(sender.tab!.id!, userInitiated)
+      })()
+    }
     return false
   }
 

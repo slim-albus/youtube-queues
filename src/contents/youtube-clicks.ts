@@ -34,6 +34,9 @@ chrome.storage.onChanged.addListener((_changes, areaName) => {
 function getMainVideo(): HTMLVideoElement | null {
   return (
     document.querySelector<HTMLVideoElement>("video.html5-main-video") ||
+    Array.from(document.querySelectorAll<HTMLVideoElement>("video")).find(
+      (v) => !v.paused
+    ) ||
     document.querySelector<HTMLVideoElement>("video")
   )
 }
@@ -114,6 +117,11 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
   }
 
   if (request.action === "pauseVideo") {
+    // Never pause a tab the user actively has focused unless explicitly overridden
+    if (!request.force && !document.hidden && document.hasFocus()) {
+      sendResponse({ success: false, skippedFocused: true })
+      return true
+    }
     const video = getMainVideo()
     if (video && !video.paused) {
       video.pause()
@@ -132,6 +140,17 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
       video
         .play()
         .then(() => {
+          try {
+            chrome.runtime
+              .sendMessage({
+                action: "playbackStateChanged",
+                paused: false,
+                userInitiated: true
+              })
+              .catch(() => {})
+          } catch {
+            // Extension context invalidated
+          }
           sendResponse({ success: true, paused: false })
         })
         .catch(() => {
@@ -154,10 +173,11 @@ function emitPlaybackState(target: EventTarget | null, eventType: string) {
   ) {
     return
   }
+  const isPlayEvent = eventType === "play" || eventType === "playing"
   // Never let hidden tabs or non-video inline hover previews broadcast "play"
   // and inadvertently pause the user's active video or a newly opening tab.
-  if (eventType === "play") {
-    if (document.hidden || !extractVideoId(window.location.href)) return
+  if (isPlayEvent) {
+    if (document.hidden || !getCachedCurrentVideoId()) return
   }
   try {
     chrome.runtime
@@ -172,6 +192,7 @@ function emitPlaybackState(target: EventTarget | null, eventType: string) {
 }
 
 window.addEventListener("play", (e) => emitPlaybackState(e.target, "play"), true)
+window.addEventListener("playing", (e) => emitPlaybackState(e.target, "playing"), true)
 window.addEventListener("pause", (e) => emitPlaybackState(e.target, "pause"), true)
 window.addEventListener("ended", (e) => emitPlaybackState(e.target, "ended"), true)
 
