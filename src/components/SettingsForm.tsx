@@ -390,6 +390,39 @@ export function SettingsForm({
         />
       </SettingsSection>
 
+      <SettingsSection title="Experimental">
+        <ToggleRow
+          label="Hide YouTube Shorts"
+          description="Removes Shorts shelves, cards, nav & channel tabs, and redirects /shorts/ links to the normal player."
+          checked={settings.hideYoutubeShorts}
+          onToggle={(hideYoutubeShorts) => onChange({ hideYoutubeShorts })}
+        />
+        <ToggleRow
+          label="Hide Playables"
+          description="Removes Playables shelves, cards, and sidebar links across YouTube."
+          checked={settings.hideYoutubePlayables}
+          onToggle={(hideYoutubePlayables) =>
+            onChange({ hideYoutubePlayables })
+          }
+        />
+        <ToggleRow
+          label="Hide promos & distracting shelves"
+          description="Removes promo banners, merch/shopping shelves, ad slots, community posts, news & explore clutter."
+          checked={settings.hideYoutubeDistractions}
+          onToggle={(hideYoutubeDistractions) =>
+            onChange({ hideYoutubeDistractions })
+          }
+        />
+        <ToggleRow
+          label="Return YouTube Dislike counts"
+          description="Shows estimated dislikes from returnyoutubedislikeapi.com (read-only; sends video IDs only)."
+          checked={settings.returnYoutubeDislikes}
+          onToggle={(returnYoutubeDislikes) =>
+            onChange({ returnYoutubeDislikes })
+          }
+        />
+      </SettingsSection>
+
       {onRestoreDefaults && (
         <button
           type="button"

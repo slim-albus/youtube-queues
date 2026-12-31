@@ -1,3 +1,4 @@
+import { DislikeData, isValidVideoId } from "./lib/dislikes"
 import {
   extractPlaylistId,
   fetchPlaylistVideos,
@@ -32,6 +33,60 @@ const allowedDuplicateTabIds = new Map<number, string | null>()
 const pendingExternalCheck = new Map<number, number>()
 
 const DISCARD_FALLBACK_MS = 10_000
+const DISLIKE_CACHE_TTL_MS = 30 * 60_000
+const DISLIKE_CACHE_MAX = 500
+const dislikeCache = new Map<string, DislikeData>()
+const dislikeInFlight = new Map<string, Promise<DislikeData | null>>()
+
+async function fetchDislikeCounts(videoId: string): Promise<DislikeData | null> {
+  if (!isValidVideoId(videoId)) return null
+
+  const cached = dislikeCache.get(videoId)
+  if (cached && Date.now() - cached.fetchedAt < DISLIKE_CACHE_TTL_MS) {
+    return cached
+  }
+
+  const existing = dislikeInFlight.get(videoId)
+  if (existing) return existing
+
+  const promise = (async (): Promise<DislikeData | null> => {
+    try {
+      const res = await fetch(
+        `https://returnyoutubedislikeapi.com/votes?videoId=${encodeURIComponent(videoId)}`,
+        { credentials: "omit" }
+      )
+      if (!res.ok) return null
+      const raw = (await res.json()) as {
+        likes?: number
+        dislikes?: number
+        rating?: number
+      }
+      if (typeof raw.dislikes !== "number") return null
+
+      const data: DislikeData = {
+        videoId,
+        likes: typeof raw.likes === "number" ? raw.likes : 0,
+        dislikes: raw.dislikes,
+        rating: typeof raw.rating === "number" ? raw.rating : 0,
+        fetchedAt: Date.now()
+      }
+
+      if (dislikeCache.size >= DISLIKE_CACHE_MAX) {
+        const oldestKey = dislikeCache.keys().next().value
+        if (oldestKey !== undefined) dislikeCache.delete(oldestKey)
+      }
+      dislikeCache.set(videoId, data)
+      return data
+    } catch {
+      return null
+    } finally {
+      dislikeInFlight.delete(videoId)
+    }
+  })()
+
+  dislikeInFlight.set(videoId, promise)
+  return promise
+}
 
 async function getCachedSettings(): Promise<AppSettings> {
   if (!settingsLoaded) {
@@ -1211,6 +1266,20 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       } catch {
         sendResponse({ success: false })
       }
+    })()
+    return true
+  }
+
+  // Fetch Return YouTube Dislike counts (cached in memory, read-only)
+  if (request.action === "getDislikes" && typeof request.videoId === "string") {
+    ;(async () => {
+      const settings = await getCachedSettings()
+      if (!settings.returnYoutubeDislikes) {
+        sendResponse({ success: false })
+        return
+      }
+      const data = await fetchDislikeCounts(request.videoId)
+      sendResponse(data ? { success: true, data } : { success: false })
     })()
     return true
   }

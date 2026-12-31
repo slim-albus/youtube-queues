@@ -34,6 +34,12 @@ export interface AppSettings {
   autoScrollOnDrag: boolean
   openBrowserGroupOnExpand: boolean
   keepBrowserGroupsCollapsed: boolean
+
+  // Experimental
+  hideYoutubeShorts: boolean
+  hideYoutubePlayables: boolean
+  hideYoutubeDistractions: boolean
+  returnYoutubeDislikes: boolean
 }
 
 export const defaultSettings: AppSettings = {
@@ -60,7 +66,12 @@ export const defaultSettings: AppSettings = {
   showQueueColorTint: true,
   autoScrollOnDrag: true,
   openBrowserGroupOnExpand: true,
-  keepBrowserGroupsCollapsed: false
+  keepBrowserGroupsCollapsed: false,
+
+  hideYoutubeShorts: false,
+  hideYoutubePlayables: false,
+  hideYoutubeDistractions: false,
+  returnYoutubeDislikes: false
 }
 
 export async function getSettings(): Promise<AppSettings> {
