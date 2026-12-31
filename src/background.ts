@@ -598,10 +598,23 @@ let menuRefreshInFlight = false
 let menuRefreshQueued = false
 let lastMenuSignature = ""
 
-function createMenuItem(props: chrome.contextMenus.CreateProperties): void {
-  chrome.contextMenus.create(props, () => {
-    // Consume lastError so rapid tabGroup churn never logs unchecked runtime errors
-    void chrome.runtime.lastError
+function notifySidepanel(message: string): void {
+  chrome.runtime
+    .sendMessage({ action: "showToast", message })
+    .catch(() => {
+      // Sidepanel may not be open
+    })
+}
+
+function createMenuItem(
+  props: chrome.contextMenus.CreateProperties
+): Promise<string | null> {
+  return new Promise((resolve) => {
+    chrome.contextMenus.create(props, () => {
+      // Always consume lastError so Chrome never logs unchecked runtime errors
+      const err = chrome.runtime.lastError?.message ?? null
+      resolve(err)
+    })
   })
 }
 
@@ -642,7 +655,12 @@ async function refreshContextMenus(force = false): Promise<void> {
       if (tab.groupId !== noneGroupId) activeGroupIds.add(tab.groupId)
     }
 
-    const menuGroups = groups.filter((g) => activeGroupIds.has(g.id))
+    const seenIds = new Set<number>()
+    const menuGroups = groups.filter((g) => {
+      if (!activeGroupIds.has(g.id) || seenIds.has(g.id)) return false
+      seenIds.add(g.id)
+      return true
+    })
     const signature = menuGroups
       .map((g) => `${g.id}:${g.title || ""}:${g.color || ""}`)
       .sort()
@@ -654,35 +672,54 @@ async function refreshContextMenus(force = false): Promise<void> {
 
     await removeAllMenus()
 
-    createMenuItem({
+    // Create and await root item before creating children so parentId always exists
+    const rootErr = await createMenuItem({
       id: "youtube-queues-root",
       title: "Open in YouTube Queue",
       contexts: ["link"],
       documentUrlPatterns: ["*://*/*"]
     })
-    createMenuItem({
-      id: "queue-new",
-      parentId: "youtube-queues-root",
-      title: "Create New Queue",
-      contexts: ["link"]
-    })
-    createMenuItem({
-      id: "queue-playlist",
-      parentId: "youtube-queues-root",
-      title: "Open Playlist as Queue",
-      contexts: ["link"]
-    })
+    if (rootErr) {
+      lastMenuSignature = ""
+      if (!rootErr.toLowerCase().includes("duplicate id")) {
+        notifySidepanel("Couldn't update context menu")
+      }
+      return
+    }
 
-    for (const group of menuGroups) {
+    const childErrors = await Promise.all([
       createMenuItem({
-        id: `queue-${group.id}`,
+        id: "queue-new",
         parentId: "youtube-queues-root",
-        title: `Queue: ${group.title || group.color}`,
+        title: "Create New Queue",
         contexts: ["link"]
-      })
+      }),
+      createMenuItem({
+        id: "queue-playlist",
+        parentId: "youtube-queues-root",
+        title: "Open Playlist as Queue",
+        contexts: ["link"]
+      }),
+      ...menuGroups.map((group) =>
+        createMenuItem({
+          id: `queue-${group.id}`,
+          parentId: "youtube-queues-root",
+          title: `Queue: ${group.title || group.color}`,
+          contexts: ["link"]
+        })
+      )
+    ])
+
+    const unexpected = childErrors.find(
+      (err): err is string =>
+        err !== null && !err.toLowerCase().includes("duplicate id")
+    )
+    if (unexpected) {
+      notifySidepanel("Some context menu items couldn't update")
     }
   } catch {
-    // Ignore transient Chrome API errors during shutdown/reload
+    lastMenuSignature = ""
+    notifySidepanel("Couldn't update context menu")
   } finally {
     menuRefreshInFlight = false
     if (menuRefreshQueued) {

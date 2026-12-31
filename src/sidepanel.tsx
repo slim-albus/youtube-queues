@@ -187,12 +187,25 @@ function SidePanel() {
     }
 
     chrome.storage.onChanged.addListener(onStorageChange)
+    const onRuntimeMessage = (request: {
+      action?: string
+      message?: string
+    }) => {
+      if (
+        request?.action === "showToast" &&
+        typeof request.message === "string"
+      ) {
+        showToast(request.message)
+      }
+    }
+    chrome.runtime.onMessage.addListener(onRuntimeMessage)
     return () => {
       chrome.storage.onChanged.removeListener(onStorageChange)
+      chrome.runtime.onMessage.removeListener(onRuntimeMessage)
       if (savedFlashTimerRef.current) clearTimeout(savedFlashTimerRef.current)
       if (dragRafRef.current !== null) cancelAnimationFrame(dragRafRef.current)
     }
-  }, [])
+  }, [showToast])
 
   const flashSaved = useCallback(() => {
     setSavedFlash(true)
