@@ -1125,11 +1125,12 @@ chrome.contextMenus.onClicked.addListener(async (info) => {
 
 // Handle manual tab opening and control messages
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-  // Pause other playing YouTube videos when one starts playing (if enabled)
+  // Pause other playing YouTube videos when the active video starts playing (if enabled)
   if (
     request.action === "playbackStateChanged" &&
     request.paused === false &&
-    sender.tab?.id
+    sender.tab?.id &&
+    sender.tab.active === true
   ) {
     ;(async () => {
       const settings = await getCachedSettings()
@@ -1325,6 +1326,14 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       )
       if (!entry) return
       const cache = await ensureWatchProgressLoaded()
+      const prev = cache[request.videoId]
+      if (
+        prev &&
+        prev.currentTime === entry.currentTime &&
+        prev.duration === entry.duration
+      ) {
+        return
+      }
       cache[request.videoId] = entry
       scheduleWatchProgressPersist()
     })()

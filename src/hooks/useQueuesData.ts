@@ -215,6 +215,7 @@ export function useQueuesData() {
   const failedKeysRef = useRef<Set<string>>(new Set())
   const inFlightVideoMetaRef = useRef<Set<string>>(new Set())
   const failedVideoMetaRef = useRef<Set<string>>(new Set())
+  const queuedVideoMetaIdsRef = useRef<Set<string>>(new Set())
   const videoMetaQueueRef = useRef<{ tabId?: number; videoId: string; discarded?: boolean }[]>([])
   const activeVideoMetaFetchesRef = useRef(0)
   const probedPlaybackIdsRef = useRef<Set<number>>(new Set())
@@ -314,9 +315,14 @@ export function useQueuesData() {
     ) {
       const req = videoMetaQueueRef.current.shift()!
       const { videoId, tabId, discarded } = req
+      queuedVideoMetaIdsRef.current.delete(videoId)
       const cached = videoMetaCacheRef.current[videoId]
+      const hasFreshFullMeta =
+        cached &&
+        Date.now() - cached.fetchedAt < VIDEO_META_TTL_MS &&
+        (!cached.channelName || Boolean(cached.channelUrl))
       if (
-        (cached && Date.now() - cached.fetchedAt < VIDEO_META_TTL_MS) ||
+        hasFreshFullMeta ||
         inFlightVideoMetaRef.current.has(videoId) ||
         failedVideoMetaRef.current.has(videoId)
       ) {
@@ -362,14 +368,19 @@ export function useQueuesData() {
       const videoId = extractVideoId(tab.url || tab.pendingUrl)
       if (!videoId) return
       const cached = videoMetaCacheRef.current[videoId]
-      if (cached && Date.now() - cached.fetchedAt < VIDEO_META_TTL_MS) return
+      const hasFreshFullMeta =
+        cached &&
+        Date.now() - cached.fetchedAt < VIDEO_META_TTL_MS &&
+        (!cached.channelName || Boolean(cached.channelUrl))
+      if (hasFreshFullMeta) return
       if (
         inFlightVideoMetaRef.current.has(videoId) ||
-        failedVideoMetaRef.current.has(videoId)
+        failedVideoMetaRef.current.has(videoId) ||
+        queuedVideoMetaIdsRef.current.has(videoId)
       ) {
         return
       }
-      if (videoMetaQueueRef.current.some((q) => q.videoId === videoId)) return
+      queuedVideoMetaIdsRef.current.add(videoId)
       videoMetaQueueRef.current.push({
         tabId: tab.id,
         videoId,
@@ -751,13 +762,18 @@ export function useQueuesData() {
       chrome.tabGroups.onRemoved,
       chrome.tabGroups.onMoved,
       chrome.windows.onCreated,
-      chrome.windows.onRemoved,
-      chrome.windows.onFocusChanged
+      chrome.windows.onRemoved
     ]
+    const onWindowFocusChanged = (windowId: number) => {
+      if (windowId === chrome.windows.WINDOW_ID_NONE) return
+      debouncedLoadData()
+    }
     events.forEach((e) => e?.addListener(debouncedLoadData))
+    chrome.windows.onFocusChanged?.addListener(onWindowFocusChanged)
     return () => {
       debouncedLoadData.cancel()
       events.forEach((e) => e?.removeListener(debouncedLoadData))
+      chrome.windows.onFocusChanged?.removeListener(onWindowFocusChanged)
     }
   }, [loadData, debouncedLoadData])
 

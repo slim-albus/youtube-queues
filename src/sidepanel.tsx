@@ -1421,6 +1421,23 @@ function SidePanel() {
     loadData()
   }
 
+  const handleOpenChannelHome = useCallback(
+    async (channelUrl: string, tab: Tab) => {
+      try {
+        await chrome.tabs.create({
+          url: channelUrl,
+          active: true,
+          windowId: tab.windowId,
+          index: tab.index + 1
+        })
+        loadData()
+      } catch {
+        showToast("Couldn't open channel page")
+      }
+    },
+    [loadData, showToast]
+  )
+
   const handleDuplicateTab = async (tab: Tab) => {
     if (!tab.id) return
     await chrome.runtime.sendMessage({
@@ -1751,12 +1768,19 @@ function SidePanel() {
           x={contextMenu.x}
           y={contextMenu.y}
           tab={contextMenu.tab}
+          channelUrl={(() => {
+            const vId = extractVideoId(
+              contextMenu.tab.url || contextMenu.tab.pendingUrl
+            )
+            return vId ? videoMetaMap[vId]?.channelUrl : undefined
+          })()}
           queues={queues}
           isDark={isDark}
           onClose={() => setContextMenu(null)}
           onMoveToQueue={handleMoveToQueue}
           onMoveToNewQueue={handleMoveToNewQueue}
           onRemoveFromQueue={handleRemoveFromQueue}
+          onOpenChannelHome={handleOpenChannelHome}
           onDuplicateTab={handleDuplicateTab}
           onOpenPlaylistAsQueue={handleOpenPlaylistAsQueue}
           onBookmarkTab={handleBookmarkTab}

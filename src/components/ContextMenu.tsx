@@ -10,7 +10,8 @@ import {
   FolderPlus,
   ListPlus,
   Moon,
-  Trash2
+  Trash2,
+  User
 } from "lucide-react"
 
 import { extractPlaylistId } from "../lib/playlist"
@@ -21,12 +22,14 @@ interface ContextMenuProps {
   x: number
   y: number
   tab: Tab
+  channelUrl?: string
   queues: Queue[]
   isDark: boolean
   onClose: () => void
   onMoveToQueue: (tab: Tab, targetGroupId: number) => void
   onMoveToNewQueue: (tab: Tab) => void
   onRemoveFromQueue: (tab: Tab) => void
+  onOpenChannelHome: (channelUrl: string, tab: Tab) => void
   onDuplicateTab: (tab: Tab) => void
   onOpenPlaylistAsQueue: (tab: Tab) => void
   onBookmarkTab: (tab: Tab) => void
@@ -42,12 +45,14 @@ export function ContextMenu({
   x,
   y,
   tab,
+  channelUrl,
   queues,
   isDark,
   onClose,
   onMoveToQueue,
   onMoveToNewQueue,
   onRemoveFromQueue,
+  onOpenChannelHome,
   onDuplicateTab,
   onOpenPlaylistAsQueue,
   onBookmarkTab,
@@ -227,6 +232,25 @@ export function ContextMenu({
 
       {/* Tab & Bookmark Actions */}
       <div className="pb-1 mb-1 border-b border-border/80 space-y-0.5">
+        {channelUrl && (
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              onOpenChannelHome(channelUrl, tab)
+              onClose()
+            }}
+            className={itemClass}>
+            <User
+              size={14}
+              strokeWidth={1.75}
+              className="text-muted-foreground shrink-0"
+              aria-hidden="true"
+            />
+            <span>Open channel home</span>
+          </button>
+        )}
+
         {hasPlaylist && (
           <button
             type="button"

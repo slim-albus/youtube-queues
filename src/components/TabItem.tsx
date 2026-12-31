@@ -129,12 +129,22 @@ export const TabItem = memo(function TabItem({
       tabViewMode === "detailed" &&
       pageType === "video" &&
       videoId &&
-      !videoMeta &&
+      (!videoMeta || (!videoMeta.channelUrl && videoMeta.channelName)) &&
       onRequestVideoMeta
     ) {
       onRequestVideoMeta(tab)
     }
-  }, [tabViewMode, pageType, videoId, videoMeta, onRequestVideoMeta, tab])
+    // Depend on primitive fields so unrelated tab object churn doesn't re-trigger
+  }, [
+    tabViewMode,
+    pageType,
+    videoId,
+    videoMeta?.videoId,
+    videoMeta?.channelUrl,
+    tab.id,
+    tab.discarded,
+    onRequestVideoMeta
+  ])
 
   const memoryText = isAsleep
     ? "Asleep (0 MB RAM)"
@@ -171,8 +181,24 @@ export const TabItem = memo(function TabItem({
   }
 
   const metaParts: string[] = []
-  if (videoMeta?.viewCount) metaParts.push(`${videoMeta.viewCount} views`)
-  if (videoMeta?.publishedText) metaParts.push(videoMeta.publishedText)
+  if (pageType === "video") {
+    if (videoMeta?.viewCount) metaParts.push(`${videoMeta.viewCount} views`)
+    if (videoMeta?.publishedText) metaParts.push(videoMeta.publishedText)
+  } else if (pageType === "home") {
+    metaParts.push("Home feed")
+  } else if (pageType === "search") {
+    metaParts.push("Search results")
+  } else if (pageType === "subscriptions") {
+    metaParts.push("Subscriptions")
+  } else if (pageType === "history") {
+    metaParts.push("Watch history")
+  } else if (pageType === "library") {
+    metaParts.push("Library")
+  } else if (pageType === "channel") {
+    metaParts.push("Channel")
+  } else if (pageType === "playlist") {
+    metaParts.push("Playlist")
+  }
   const isWatched = Boolean(
     showWatchProgress &&
       watchProgress &&
@@ -189,6 +215,8 @@ export const TabItem = memo(function TabItem({
     : realMemoryMb
       ? `${realMemoryMb} MB`
       : "~240 MB"
+  const activeRamLabel =
+    !isAsleep && realMemoryMb ? `${realMemoryMb} MB` : ""
 
   const renderActionButtons = (overlay = false) => (
     <div
@@ -397,22 +425,44 @@ export const TabItem = memo(function TabItem({
       )
     }
 
-    const iconMap: Partial<Record<typeof pageType, typeof Search>> = {
-      search: Search,
-      subscriptions: Clapperboard,
-      history: History,
-      library: Library
+    const pageCardMeta: Partial<
+      Record<typeof pageType, { icon: typeof Search; label: string; tint: string }>
+    > = {
+      search: {
+        icon: Search,
+        label: "SEARCH",
+        tint: "from-sky-500/15 via-secondary/80 to-card text-sky-400/90"
+      },
+      subscriptions: {
+        icon: Clapperboard,
+        label: "SUBS",
+        tint: "from-rose-500/15 via-secondary/80 to-card text-rose-400/90"
+      },
+      history: {
+        icon: History,
+        label: "HISTORY",
+        tint: "from-amber-500/15 via-secondary/80 to-card text-amber-400/90"
+      },
+      library: {
+        icon: Library,
+        label: "LIBRARY",
+        tint: "from-violet-500/15 via-secondary/80 to-card text-violet-400/90"
+      }
     }
-    const PageIcon = iconMap[pageType]
-    if (PageIcon) {
+    const meta = pageCardMeta[pageType]
+    if (meta) {
+      const PageIcon = meta.icon
       return (
-        <div className="w-[96px] h-[54px] rounded-[7px] shrink-0 bg-secondary/60 ring-1 ring-inset ring-black/10 dark:ring-white/10 flex items-center justify-center">
-          <PageIcon
-            size={17}
-            strokeWidth={1.75}
-            aria-hidden="true"
-            className="text-muted-foreground"
-          />
+        <div
+          className={cn(
+            "w-[96px] h-[54px] rounded-[7px] shrink-0 bg-gradient-to-br ring-1 ring-inset ring-black/10 dark:ring-white/10 flex flex-col items-center justify-center gap-1 transition-opacity motion-reduce:transition-none",
+            meta.tint,
+            dimClass
+          )}>
+          <PageIcon size={16} strokeWidth={1.85} aria-hidden="true" />
+          <span className="text-[8.5px] font-bold tracking-[0.12em] opacity-80 leading-none">
+            {meta.label}
+          </span>
         </div>
       )
     }
@@ -420,10 +470,13 @@ export const TabItem = memo(function TabItem({
     return (
       <div
         className={cn(
-          "relative w-[96px] h-[54px] rounded-[7px] overflow-hidden shrink-0 bg-[#ff0000] flex items-center justify-center transition-opacity motion-reduce:transition-none",
+          "relative w-[96px] h-[54px] rounded-[7px] overflow-hidden shrink-0 bg-gradient-to-br from-[#ff0000]/18 via-secondary/85 to-card ring-1 ring-inset ring-black/10 dark:ring-white/10 flex flex-col items-center justify-center gap-1 transition-opacity motion-reduce:transition-none",
           dimClass
         )}>
-        <YouTubeIcon size={24} />
+        <YouTubeIcon size={22} />
+        <span className="text-[8.5px] font-bold tracking-[0.12em] text-foreground/65 leading-none">
+          HOME
+        </span>
       </div>
     )
   }
@@ -487,17 +540,13 @@ export const TabItem = memo(function TabItem({
         )}>
         {tabViewMode === "detailed" ? (
           <>
-            {isActive && (
-              <span
-                aria-hidden="true"
-                style={{ backgroundColor: groupColorHex }}
-                className="pointer-events-none absolute left-0 top-1.5 bottom-1.5 w-[2.5px] rounded-r-full"
-              />
-            )}
-
             {renderThumbnail()}
 
-            <div className="min-w-0 flex-1 flex flex-col justify-between min-h-[54px] py-[1px]">
+            <div
+              className={cn(
+                "min-w-0 flex-1 flex flex-col min-h-[54px] py-[1px]",
+                pageType === "video" ? "justify-between" : "justify-center gap-1"
+              )}>
               <div className="min-w-0">
                 <span
                   className={cn(
@@ -521,12 +570,12 @@ export const TabItem = memo(function TabItem({
                 )}
               </div>
 
-              <div className="flex items-center justify-between gap-2 mt-[2px] min-w-0">
+              <div className="flex items-center justify-between gap-2 min-w-0">
                 <span className="text-[10.5px] text-muted-foreground/80 leading-tight tabular-nums truncate">
                   {metaLine || (isAsleep ? "Asleep" : compactRamChip)}
                 </span>
 
-                <div className="flex items-center gap-1 shrink-0 text-muted-foreground/80">
+                <div className="flex items-center gap-1.5 shrink-0 text-muted-foreground/80">
                   {showAudioIndicator && isMuted && (
                     <VolumeX
                       size={11}
@@ -550,19 +599,19 @@ export const TabItem = memo(function TabItem({
                   )}
                   {isAsleep ? (
                     <Moon
-                      size={10}
+                      size={10.5}
                       strokeWidth={1.85}
                       aria-hidden="true"
                       className="opacity-65"
                     />
                   ) : (
-                    <span
-                      aria-hidden="true"
-                      title={memoryText}
-                      className="inline-flex items-center gap-1 text-[9.5px] font-mono tabular-nums opacity-80">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                      {realMemoryMb ? `${realMemoryMb}M` : ""}
-                    </span>
+                    activeRamLabel && (
+                      <span
+                        title={memoryText}
+                        className="text-[9.5px] font-mono tabular-nums text-muted-foreground/75">
+                        {activeRamLabel}
+                      </span>
+                    )
                   )}
                 </div>
               </div>

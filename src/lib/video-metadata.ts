@@ -2,6 +2,7 @@ export interface VideoMetadata {
   videoId: string
   title?: string
   channelName?: string
+  channelUrl?: string
   viewCount?: string
   publishedText?: string
   duration?: string
@@ -117,6 +118,25 @@ function matchJsonString(html: string, key: string): string | undefined {
   }
 }
 
+function normalizeChannelUrl(raw: string | undefined): string | undefined {
+  if (!raw) return undefined
+  try {
+    const parsed = new URL(raw, "https://www.youtube.com")
+    if (
+      parsed.hostname !== "youtube.com" &&
+      !parsed.hostname.endsWith(".youtube.com")
+    ) {
+      return undefined
+    }
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      return undefined
+    }
+    return parsed.href
+  } catch {
+    return undefined
+  }
+}
+
 export function parseVideoMetadataFromHtml(
   videoId: string,
   html: string
@@ -128,10 +148,18 @@ export function parseVideoMetadataFromHtml(
   const authorBlock = html.match(
     /<span[^>]+itemprop=["']author["'][\s\S]{0,600}?<link[^>]+itemprop=["']name["'][^>]+content=["']([^"']+)["']/i
   )
+  const authorUrlBlock = html.match(
+    /<span[^>]+itemprop=["']author["'][\s\S]{0,600}?<link[^>]+itemprop=["']url["'][^>]+href=["']([^"']+)["']/i
+  )
   const channelName =
     (authorBlock?.[1] ? decodeHtmlEntities(authorBlock[1].trim()) : undefined) ||
     matchJsonString(html, "ownerChannelName") ||
     matchJsonString(html, "author")
+  const rawChannelUrl =
+    (authorUrlBlock?.[1]
+      ? decodeHtmlEntities(authorUrlBlock[1].trim())
+      : undefined) || matchJsonString(html, "ownerProfileUrl")
+  const channelUrl = normalizeChannelUrl(rawChannelUrl)
 
   const rawViews =
     matchMetaAttr(html, "itemprop", "interactionCount") ||
@@ -159,6 +187,7 @@ export function parseVideoMetadataFromHtml(
     videoId,
     title,
     channelName,
+    channelUrl,
     viewCount,
     publishedText,
     duration,
@@ -184,14 +213,17 @@ export function extractVideoMetadataFromDocument(
       ?.textContent?.trim() ||
     undefined
 
+  const channelLinkEl = doc.querySelector<HTMLAnchorElement>(
+    "ytd-watch-metadata ytd-channel-name a, #owner ytd-channel-name a, #upload-info #channel-name a"
+  )
   const channelName =
-    doc
-      .querySelector(
-        "ytd-watch-metadata ytd-channel-name a, #owner ytd-channel-name a, #upload-info #channel-name a"
-      )
-      ?.textContent?.trim() ||
+    channelLinkEl?.textContent?.trim() ||
     metaContent('span[itemprop="author"] link[itemprop="name"]') ||
     undefined
+  const channelUrl = normalizeChannelUrl(
+    channelLinkEl?.href ||
+      metaContent('span[itemprop="author"] link[itemprop="url"]')
+  )
 
   const viewText =
     metaContent('meta[itemprop="interactionCount"]') ||
@@ -224,6 +256,7 @@ export function extractVideoMetadataFromDocument(
     videoId,
     title,
     channelName,
+    channelUrl,
     viewCount,
     publishedText,
     duration,

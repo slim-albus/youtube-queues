@@ -146,10 +146,19 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
 })
 
 // Notify side panel and background immediately when the active video plays, pauses, or ends
-function emitPlaybackState(target: EventTarget | null) {
+function emitPlaybackState(target: EventTarget | null, eventType: string) {
   if (!(target instanceof HTMLVideoElement)) return
-  const mainVideo = document.querySelector("video.html5-main-video")
-  if (mainVideo && target !== mainVideo) return
+  if (
+    document.querySelector("video.html5-main-video") &&
+    !target.classList.contains("html5-main-video")
+  ) {
+    return
+  }
+  // Never let hidden tabs or non-video inline hover previews broadcast "play"
+  // and inadvertently pause the user's active video or a newly opening tab.
+  if (eventType === "play") {
+    if (document.hidden || !extractVideoId(window.location.href)) return
+  }
   try {
     chrome.runtime
       .sendMessage({
@@ -162,16 +171,27 @@ function emitPlaybackState(target: EventTarget | null) {
   }
 }
 
-window.addEventListener("play", (e) => emitPlaybackState(e.target), true)
-window.addEventListener("pause", (e) => emitPlaybackState(e.target), true)
-window.addEventListener("ended", (e) => emitPlaybackState(e.target), true)
+window.addEventListener("play", (e) => emitPlaybackState(e.target, "play"), true)
+window.addEventListener("pause", (e) => emitPlaybackState(e.target, "pause"), true)
+window.addEventListener("ended", (e) => emitPlaybackState(e.target, "ended"), true)
 
 // --- Watch progress tracking, resume playback & auto-advance ---
 const PROGRESS_THROTTLE_MS = 5_000
 const resumedVideoIds = new Set<string>()
 let lastProgressSentAt = 0
 let lastProgressVideoId: string | null = null
+let cachedHref = ""
+let cachedVideoId: string | null = null
 let resumeObserver: MutationObserver | null = null
+
+function getCachedCurrentVideoId(): string | null {
+  const href = window.location.href
+  if (href !== cachedHref) {
+    cachedHref = href
+    cachedVideoId = extractVideoId(href)
+  }
+  return cachedVideoId
+}
 
 function reportWatchProgress(force = false): void {
   if (
@@ -180,7 +200,7 @@ function reportWatchProgress(force = false): void {
   ) {
     return
   }
-  const videoId = extractVideoId(window.location.href)
+  const videoId = getCachedCurrentVideoId()
   if (!videoId) return
   if (document.querySelector(".ad-showing")) return
 
@@ -275,9 +295,19 @@ async function attemptResumePlayback(): Promise<void> {
 window.addEventListener(
   "timeupdate",
   (e) => {
+    if (
+      !cachedSettings.showWatchProgress &&
+      !cachedSettings.enableResumePlayback
+    ) {
+      return
+    }
     if (!(e.target instanceof HTMLVideoElement)) return
-    const mainVideo = document.querySelector("video.html5-main-video")
-    if (mainVideo && e.target !== mainVideo) return
+    if (
+      !e.target.classList.contains("html5-main-video") &&
+      document.querySelector("video.html5-main-video")
+    ) {
+      return
+    }
     reportWatchProgress(false)
   },
   true
