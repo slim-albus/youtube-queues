@@ -57,7 +57,7 @@ export const defaultSettings: AppSettings = {
   duplicateCheckBehavior: "focus_existing",
   openExternalLinksOutsideGroup: true,
   newYoutubeTabLocation: "outside_group",
-  queueMixVideos: true,
+  queueMixVideos: false,
   queueChannelUploadVideos: true,
   queuePlaylistSidebarVideos: false,
   pauseOtherVideos: false,
