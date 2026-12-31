@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { VIDEO_TITLE_CACHE_KEY } from "../lib/playlist"
-import { Queue, Tab, TabGroup } from "../lib/types"
+import { Queue, Tab, TabGroup, WindowSummary } from "../lib/types"
 import { debounce, extractVideoId, getYoutubePageType } from "../lib/utils"
+import {
+  parseVideoMetadataFromHtml,
+  pruneVideoMetaCache,
+  VIDEO_META_CACHE_KEY,
+  VIDEO_META_TTL_MS,
+  VideoMetadata
+} from "../lib/video-metadata"
 
 const AVATAR_CACHE_KEY = "ytPageImageCache"
 const MAX_CONCURRENT_META_FETCHES = 3
@@ -41,6 +48,40 @@ async function fetchYoutubePageImage(url: string): Promise<string | null> {
     // Network error or blocked
   }
   return null
+}
+
+async function fetchYoutubeVideoMetadata(
+  videoId: string
+): Promise<VideoMetadata | null> {
+  try {
+    const res = await fetch(`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`, {
+      credentials: "omit"
+    })
+    if (!res.ok) return null
+    const html = await res.text()
+    return parseVideoMetadataFromHtml(videoId, html)
+  } catch {
+    return null
+  }
+}
+
+function sameWindowSummaries(a: WindowSummary[], b: WindowSummary[]): boolean {
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i]
+    const y = b[i]
+    if (
+      x.id !== y.id ||
+      x.index !== y.index ||
+      x.isCurrent !== y.isCurrent ||
+      x.isFocused !== y.isFocused ||
+      x.queueCount !== y.queueCount ||
+      x.tabCount !== y.tabCount
+    ) {
+      return false
+    }
+  }
+  return true
 }
 
 function sameTabSnapshot(a: Tab, b: Tab): boolean {
@@ -137,6 +178,7 @@ function pruneMapByIds<V>(
 export function useQueuesData() {
   const [queues, setQueues] = useState<Queue[]>([])
   const [ungroupedTabs, setUngroupedTabs] = useState<Tab[]>([])
+  const [windows, setWindows] = useState<WindowSummary[]>([])
   const [activeTabId, setActiveTabId] = useState<number | null>(null)
   const [totalTabs, setTotalTabs] = useState(0)
   const [loadedTabs, setLoadedTabs] = useState(0)
@@ -149,6 +191,7 @@ export function useQueuesData() {
   const [tabMemoryMap, setTabMemoryMap] = useState<Record<number, number>>({})
   const [pageImageMap, setPageImageMap] = useState<Record<number, string>>({})
   const [videoTitleMap, setVideoTitleMap] = useState<Record<string, string>>({})
+  const [videoMetaMap, setVideoMetaMap] = useState<Record<string, VideoMetadata>>({})
   const [playbackStateMap, setPlaybackStateMap] = useState<
     Record<number, boolean>
   >({})
@@ -157,16 +200,28 @@ export function useQueuesData() {
   const avatarPersistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null
   )
+  const videoMetaCacheRef = useRef<Record<string, VideoMetadata>>({})
+  const videoMetaPersistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null
+  )
   const inFlightKeysRef = useRef<Set<string>>(new Set())
   const failedKeysRef = useRef<Set<string>>(new Set())
+  const inFlightVideoMetaRef = useRef<Set<string>>(new Set())
+  const failedVideoMetaRef = useRef<Set<string>>(new Set())
+  const videoMetaQueueRef = useRef<{ tabId?: number; videoId: string; discarded?: boolean }[]>([])
+  const activeVideoMetaFetchesRef = useRef(0)
   const probedPlaybackIdsRef = useRef<Set<number>>(new Set())
   const activeFetchesRef = useRef(0)
   const fetchQueueRef = useRef<Tab[]>([])
 
-  // Load persistent avatar & video title caches and keep titles synced
+  // Load persistent avatar, title, and video metadata caches
   useEffect(() => {
     chrome.storage.local.get(
-      { [AVATAR_CACHE_KEY]: {}, [VIDEO_TITLE_CACHE_KEY]: {} },
+      {
+        [AVATAR_CACHE_KEY]: {},
+        [VIDEO_TITLE_CACHE_KEY]: {},
+        [VIDEO_META_CACHE_KEY]: {}
+      },
       (res) => {
         const cachedAvatars = res[AVATAR_CACHE_KEY]
         if (cachedAvatars && typeof cachedAvatars === "object") {
@@ -175,6 +230,12 @@ export function useQueuesData() {
         const cachedTitles = res[VIDEO_TITLE_CACHE_KEY]
         if (cachedTitles && typeof cachedTitles === "object") {
           setVideoTitleMap(cachedTitles as Record<string, string>)
+        }
+        const cachedMeta = res[VIDEO_META_CACHE_KEY]
+        if (cachedMeta && typeof cachedMeta === "object") {
+          const typed = cachedMeta as Record<string, VideoMetadata>
+          videoMetaCacheRef.current = typed
+          setVideoMetaMap(typed)
         }
       }
     )
@@ -196,8 +257,105 @@ export function useQueuesData() {
       if (avatarPersistTimerRef.current) {
         clearTimeout(avatarPersistTimerRef.current)
       }
+      if (videoMetaPersistTimerRef.current) {
+        clearTimeout(videoMetaPersistTimerRef.current)
+      }
     }
   }, [])
+
+  const scheduleVideoMetaPersist = useCallback(() => {
+    if (videoMetaPersistTimerRef.current) return
+    videoMetaPersistTimerRef.current = setTimeout(() => {
+      videoMetaPersistTimerRef.current = null
+      const pruned = pruneVideoMetaCache(videoMetaCacheRef.current)
+      videoMetaCacheRef.current = pruned
+      chrome.storage.local.set({ [VIDEO_META_CACHE_KEY]: pruned })
+    }, 600)
+  }, [])
+
+  const persistVideoMeta = useCallback(
+    (meta: VideoMetadata) => {
+      videoMetaCacheRef.current[meta.videoId] = meta
+      scheduleVideoMetaPersist()
+      setVideoMetaMap((prev) =>
+        prev[meta.videoId] === meta ? prev : { ...prev, [meta.videoId]: meta }
+      )
+    },
+    [scheduleVideoMetaPersist]
+  )
+
+  const drainVideoMetaQueue = useCallback(() => {
+    while (
+      activeVideoMetaFetchesRef.current < MAX_CONCURRENT_META_FETCHES &&
+      videoMetaQueueRef.current.length > 0
+    ) {
+      const req = videoMetaQueueRef.current.shift()!
+      const { videoId, tabId, discarded } = req
+      const cached = videoMetaCacheRef.current[videoId]
+      if (
+        (cached && Date.now() - cached.fetchedAt < VIDEO_META_TTL_MS) ||
+        inFlightVideoMetaRef.current.has(videoId) ||
+        failedVideoMetaRef.current.has(videoId)
+      ) {
+        continue
+      }
+
+      inFlightVideoMetaRef.current.add(videoId)
+      activeVideoMetaFetchesRef.current++
+
+      ;(async () => {
+        try {
+          if (tabId !== undefined && !discarded) {
+            try {
+              const res = await chrome.tabs.sendMessage(tabId, {
+                action: "getVideoMetadata"
+              })
+              if (res?.metadata) {
+                persistVideoMeta(res.metadata as VideoMetadata)
+                return
+              }
+            } catch {
+              // Fall back to watch-page fetch if content script isn't ready
+            }
+          }
+
+          const fetched = await fetchYoutubeVideoMetadata(videoId)
+          if (fetched) {
+            persistVideoMeta(fetched)
+          } else {
+            failedVideoMetaRef.current.add(videoId)
+          }
+        } finally {
+          inFlightVideoMetaRef.current.delete(videoId)
+          activeVideoMetaFetchesRef.current--
+          drainVideoMetaQueue()
+        }
+      })()
+    }
+  }, [persistVideoMeta])
+
+  const fetchVideoMeta = useCallback(
+    (tab: Tab) => {
+      const videoId = extractVideoId(tab.url || tab.pendingUrl)
+      if (!videoId) return
+      const cached = videoMetaCacheRef.current[videoId]
+      if (cached && Date.now() - cached.fetchedAt < VIDEO_META_TTL_MS) return
+      if (
+        inFlightVideoMetaRef.current.has(videoId) ||
+        failedVideoMetaRef.current.has(videoId)
+      ) {
+        return
+      }
+      if (videoMetaQueueRef.current.some((q) => q.videoId === videoId)) return
+      videoMetaQueueRef.current.push({
+        tabId: tab.id,
+        videoId,
+        discarded: tab.discarded
+      })
+      drainVideoMetaQueue()
+    },
+    [drainVideoMetaQueue]
+  )
 
   const scheduleAvatarPersist = useCallback(() => {
     if (avatarPersistTimerRef.current) return
@@ -346,8 +504,9 @@ export function useQueuesData() {
       }
 
       resolvePageImage(tab)
+      fetchVideoMeta(tab)
     },
-    [resolvePageImage]
+    [resolvePageImage, fetchVideoMeta]
   )
 
   const setTabPlaying = useCallback((tabId: number, playing: boolean) => {
@@ -371,11 +530,14 @@ export function useQueuesData() {
   }, [setTabPlaying])
 
   const loadData = useCallback(async () => {
-    const [allGroups, allYoutubeTabs, activeTabs] = await Promise.all([
-      chrome.tabGroups.query({}),
-      chrome.tabs.query({ url: "*://*.youtube.com/*" }),
-      chrome.tabs.query({ active: true, currentWindow: true })
-    ])
+    const [allGroups, allYoutubeTabs, activeTabs, allWindows, currentWindow] =
+      await Promise.all([
+        chrome.tabGroups.query({}),
+        chrome.tabs.query({ url: "*://*.youtube.com/*" }),
+        chrome.tabs.query({ active: true, currentWindow: true }),
+        chrome.windows.getAll({ windowTypes: ["normal"] }),
+        chrome.windows.getCurrent().catch(() => null)
+      ])
 
     const liveIds = new Set<number>()
     let activeCount = 0
@@ -462,8 +624,38 @@ export function useQueuesData() {
 
     standalone.sort((a, b) => a.index - b.index)
 
+    // Summarize queue & YouTube tab counts per normal Chrome window (stable ID order)
+    const queueCountByWin = new Map<number, number>()
+    const tabCountByWin = new Map<number, number>()
+    for (const q of orderedQueues) {
+      queueCountByWin.set(
+        q.group.windowId,
+        (queueCountByWin.get(q.group.windowId) || 0) + 1
+      )
+    }
+    for (const t of allYoutubeTabs) {
+      tabCountByWin.set(t.windowId, (tabCountByWin.get(t.windowId) || 0) + 1)
+    }
+    const currentWinId = currentWindow?.id ?? activeTabs[0]?.windowId
+    const sortedWindows = allWindows
+      .filter((w): w is chrome.windows.Window & { id: number } => w.id !== undefined)
+      .sort((a, b) => a.id - b.id)
+      .map(
+        (w, idx): WindowSummary => ({
+          id: w.id,
+          index: idx + 1,
+          isCurrent: w.id === currentWinId,
+          isFocused: Boolean(w.focused),
+          queueCount: queueCountByWin.get(w.id) || 0,
+          tabCount: tabCountByWin.get(w.id) || 0
+        })
+      )
+
     setQueues((prev) => reuseQueues(prev, orderedQueues))
     setUngroupedTabs((prev) => reuseTabs(prev, standalone))
+    setWindows((prev) =>
+      sameWindowSummaries(prev, sortedWindows) ? prev : sortedWindows
+    )
 
     // Prune closed tabs from in-memory caches so RAM never leaks
     setTabMemoryMap((prev) => pruneMapByIds(prev, liveIds))
@@ -534,7 +726,10 @@ export function useQueuesData() {
       chrome.tabs.onActivated,
       chrome.tabGroups.onUpdated,
       chrome.tabGroups.onRemoved,
-      chrome.tabGroups.onMoved
+      chrome.tabGroups.onMoved,
+      chrome.windows.onCreated,
+      chrome.windows.onRemoved,
+      chrome.windows.onFocusChanged
     ]
     events.forEach((e) => e?.addListener(debouncedLoadData))
     return () => {
@@ -546,6 +741,7 @@ export function useQueuesData() {
   return {
     queues,
     ungroupedTabs,
+    windows,
     activeTabId,
     totalTabs,
     loadedTabs,
@@ -554,8 +750,10 @@ export function useQueuesData() {
     tabMemoryMap,
     pageImageMap,
     videoTitleMap,
+    videoMetaMap,
     playbackStateMap,
     fetchTabDetails,
+    fetchVideoMeta,
     setTabPlaying,
     loadData
   }

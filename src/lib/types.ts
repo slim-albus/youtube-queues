@@ -6,4 +6,13 @@ export interface Queue {
   tabs: Tab[]
 }
 
+export interface WindowSummary {
+  id: number
+  index: number
+  isCurrent: boolean
+  isFocused: boolean
+  queueCount: number
+  tabCount: number
+}
+
 export type StatusFilter = "all" | "active" | "asleep" | "audio"

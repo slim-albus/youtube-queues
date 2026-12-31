@@ -1,12 +1,14 @@
 import React, { memo, useState } from "react"
 
 import { CloseButtonBehavior, TabViewMode } from "../lib/settings"
-import { Tab } from "../lib/types"
+import { Tab, WindowSummary } from "../lib/types"
 import { cn, extractVideoId } from "../lib/utils"
+import { VideoMetadata } from "../lib/video-metadata"
 import { TabItem } from "./TabItem"
 
 interface UngroupedTabsSectionProps {
   tabs: Tab[]
+  windows: WindowSummary[]
   hasQueues: boolean
   isDraggingGroupedTab: boolean
   tabViewMode: TabViewMode
@@ -20,8 +22,10 @@ interface UngroupedTabsSectionProps {
   tabMemoryMap: Record<number, number>
   pageImageMap: Record<number, string>
   videoTitleMap: Record<string, string>
+  videoMetaMap: Record<string, VideoMetadata>
   playbackStateMap: Record<number, boolean>
   fetchTabMemory: (tabId: number) => void
+  fetchVideoMeta: (tab: Tab) => void
   onDropToUngroup: () => void
   onTabDragStart: (e: React.DragEvent, tab: Tab) => void
   onTabDragOver: (e: React.DragEvent, tab: Tab) => void
@@ -37,6 +41,7 @@ interface UngroupedTabsSectionProps {
 
 export const UngroupedTabsSection = memo(function UngroupedTabsSection({
   tabs,
+  windows,
   hasQueues,
   isDraggingGroupedTab,
   tabViewMode,
@@ -50,8 +55,10 @@ export const UngroupedTabsSection = memo(function UngroupedTabsSection({
   tabMemoryMap,
   pageImageMap,
   videoTitleMap,
+  videoMetaMap,
   playbackStateMap,
   fetchTabMemory,
+  fetchVideoMeta,
   onDropToUngroup,
   onTabDragStart,
   onTabDragOver,
@@ -101,26 +108,33 @@ export const UngroupedTabsSection = memo(function UngroupedTabsSection({
           )}>
           {tabs.map((tab) => {
             const videoId = extractVideoId(tab.url || tab.pendingUrl)
+            const tabWin =
+              windows.length > 1
+                ? windows.find((w) => w.id === tab.windowId)
+                : undefined
             return (
-            <TabItem
-              key={tab.id}
-              tab={tab}
-              groupColorHex="#9aa0a6"
-              tabViewMode={tabViewMode}
-              showAudioIndicator={showAudioIndicator}
-              closeButtonBehavior={closeButtonBehavior}
-              realMemoryMb={tabMemoryMap[tab.id!]}
-              pageImageUrl={pageImageMap[tab.id!]}
-              cachedTitle={videoId ? videoTitleMap[videoId] : undefined}
-              isPlayingOverride={playbackStateMap[tab.id!]}
-              searchQuery={searchQuery}
-              isBeingDragged={draggedTabId === tab.id}
-              dropIndicator={
-                dragOverTabId === tab.id && draggedTabId !== tab.id
-                  ? dragTabPosition
-                  : null
-              }
-              onHoverTab={fetchTabMemory}
+              <TabItem
+                key={tab.id}
+                tab={tab}
+                groupColorHex="#9aa0a6"
+                tabViewMode={tabViewMode}
+                showAudioIndicator={showAudioIndicator}
+                closeButtonBehavior={closeButtonBehavior}
+                realMemoryMb={tabMemoryMap[tab.id!]}
+                pageImageUrl={pageImageMap[tab.id!]}
+                cachedTitle={videoId ? videoTitleMap[videoId] : undefined}
+                videoMeta={videoId ? videoMetaMap[videoId] : undefined}
+                windowLabel={tabWin ? `W${tabWin.index}` : undefined}
+                isPlayingOverride={playbackStateMap[tab.id!]}
+                searchQuery={searchQuery}
+                isBeingDragged={draggedTabId === tab.id}
+                dropIndicator={
+                  dragOverTabId === tab.id && draggedTabId !== tab.id
+                    ? dragTabPosition
+                    : null
+                }
+                onHoverTab={fetchTabMemory}
+                onRequestVideoMeta={fetchVideoMeta}
               activeTabId={activeTabId}
               onDragStart={onTabDragStart}
               onDragOver={onTabDragOver}

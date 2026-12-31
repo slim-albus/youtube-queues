@@ -6,7 +6,7 @@ import {
   useRef,
   useState
 } from "react"
-import { Search } from "lucide-react"
+import { ListVideo, Plus, Search } from "lucide-react"
 
 import "./style.css"
 
@@ -38,7 +38,8 @@ import {
   updateSettings
 } from "./lib/settings"
 import { Queue, StatusFilter, Tab, TabGroup } from "./lib/types"
-import { cleanVideoTitle, extractVideoId } from "./lib/utils"
+import { cleanVideoTitle, cn, extractVideoId } from "./lib/utils"
+import { YouTubeIcon } from "./components/YouTubeIcon"
 
 function SidePanel() {
   const [view, setView] = useState<"queues" | "settings">("queues")
@@ -98,6 +99,7 @@ function SidePanel() {
   const {
     queues,
     ungroupedTabs,
+    windows,
     activeTabId,
     totalTabs,
     loadedTabs,
@@ -106,8 +108,10 @@ function SidePanel() {
     tabMemoryMap,
     pageImageMap,
     videoTitleMap,
+    videoMetaMap,
     playbackStateMap,
     fetchTabDetails,
+    fetchVideoMeta,
     setTabPlaying,
     loadData
   } = useQueuesData()
@@ -132,6 +136,8 @@ function SidePanel() {
   // Keep fresh refs so callbacks passed to memoized children stay referentially stable
   const queuesRef = useRef(queues)
   queuesRef.current = queues
+  const windowsRef = useRef(windows)
+  windowsRef.current = windows
   const settingsRef = useRef(settings)
   settingsRef.current = settings
   const collapsedGroupIdsRef = useRef(collapsedGroupIds)
@@ -261,12 +267,16 @@ function SidePanel() {
             ? videoTitleMap[videoId]
             : tab.title
         const title = cleanVideoTitle(effectiveTitle).toLowerCase()
+        const channel = (
+          (videoId && videoMetaMap[videoId]?.channelName) ||
+          ""
+        ).toLowerCase()
         const gTitle = (groupTitle || "").toLowerCase()
-        return title.includes(q) || gTitle.includes(q)
+        return title.includes(q) || channel.includes(q) || gTitle.includes(q)
       }
       return true
     },
-    [deferredSearchQuery, statusFilter, videoTitleMap]
+    [deferredSearchQuery, statusFilter, videoTitleMap, videoMetaMap]
   )
 
   const filteredQueues = useMemo(() => {
@@ -437,6 +447,56 @@ function SidePanel() {
       showToast(`Closed "${queue.group.title || "Unnamed"}"`)
     },
     [showToast]
+  )
+
+  const handleMoveQueueToWindow = useCallback(
+    async (queue: Queue, windowId: number) => {
+      try {
+        await chrome.tabGroups.move(queue.group.id, { windowId, index: -1 })
+        const target = windowsRef.current.find((w) => w.id === windowId)
+        showToast(
+          `Moved "${queue.group.title || "Unnamed"}" to W${target?.index ?? "?"}`
+        )
+        loadData()
+      } catch {
+        showToast("Couldn't move queue")
+      }
+    },
+    [showToast, loadData]
+  )
+
+  const handleMoveQueueToNewWindow = useCallback(
+    async (queue: Queue) => {
+      try {
+        const newWin = await chrome.windows.create({ focused: true })
+        if (!newWin?.id) return
+        const placeholderTabId = newWin.tabs?.[0]?.id
+        await chrome.tabGroups.move(queue.group.id, {
+          windowId: newWin.id,
+          index: -1
+        })
+        if (placeholderTabId !== undefined) {
+          await chrome.tabs.remove(placeholderTabId).catch(() => {})
+        }
+        showToast(`Moved "${queue.group.title || "Unnamed"}" to new window`)
+        loadData()
+      } catch {
+        showToast("Couldn't move queue to new window")
+      }
+    },
+    [showToast, loadData]
+  )
+
+  const handleFocusWindow = useCallback(
+    async (windowId: number) => {
+      try {
+        await chrome.windows.update(windowId, { focused: true })
+        loadData()
+      } catch {
+        showToast("Window is no longer open")
+      }
+    },
+    [showToast, loadData]
   )
 
   const changeQueueColor = useCallback(
@@ -1150,16 +1210,43 @@ function SidePanel() {
             onDragOver={handleMainQueueDragOver}
             onDrop={handleMainQueueDrop}
             className="ytq-view-in flex-1 overflow-y-auto overflow-x-hidden px-2 pt-0 pb-2 relative min-w-0">
-            {queues.length === 0 && ungroupedTabs.length === 0 && (
-              <div className="flex flex-col items-center justify-center text-center py-12 px-4 text-muted-foreground space-y-2">
-                <p className="text-sm font-medium text-foreground/90">
-                  No YouTube tabs yet
-                </p>
-                <p className="text-xs leading-relaxed">
-                  Open a YouTube video or press{" "}
-                  <span className="font-semibold text-foreground">+</span> below
-                  to start a queue.
-                </p>
+            {queues.length === 0 && !hasActiveFilter && (
+              <div
+                className={cn(
+                  "flex flex-col items-center justify-center text-center px-4 mx-0.5 rounded-2xl border border-dashed border-border/80 bg-card/40",
+                  ungroupedTabs.length > 0
+                    ? "py-6 mt-2 mb-2 space-y-2"
+                    : "py-12 mt-4 space-y-3"
+                )}>
+                <div className="w-10 h-10 rounded-xl bg-surface-active border border-border/80 flex items-center justify-center text-muted-foreground">
+                  <ListVideo size={20} strokeWidth={1.75} aria-hidden="true" />
+                </div>
+                <div className="space-y-1 max-w-[240px]">
+                  <p className="text-[13px] font-semibold text-foreground">
+                    No queues on any window
+                  </p>
+                  <p className="text-[11.5px] leading-relaxed text-muted-foreground">
+                    {ungroupedTabs.length > 0
+                      ? `You have ${ungroupedTabs.length} ungrouped YouTube tab${ungroupedTabs.length === 1 ? "" : "s"} below. Create a queue or right-click a tab to group it.`
+                      : "Create a queue from a playlist URL, name a new one, or open YouTube to start organizing."}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setIsCreatingQueue(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand text-brand-foreground text-[11.5px] font-medium hover:opacity-90 active:scale-95 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    <Plus size={13} strokeWidth={2.25} aria-hidden="true" />
+                    <span>New queue</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleOpenNewYoutubeTab}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-card border border-border text-foreground text-[11.5px] font-medium hover:bg-surface-hover active:scale-95 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    <YouTubeIcon size={14} />
+                    <span>Open YouTube</span>
+                  </button>
+                </div>
               </div>
             )}
 
@@ -1188,6 +1275,7 @@ function SidePanel() {
               <QueueItem
                 key={queue.group.id}
                 queue={queue}
+                windows={windows}
                 isDark={isDark}
                 editingGroupId={
                   editingGroupId === queue.group.id ? editingGroupId : null
@@ -1227,8 +1315,10 @@ function SidePanel() {
                 tabMemoryMap={tabMemoryMap}
                 pageImageMap={pageImageMap}
                 videoTitleMap={videoTitleMap}
+                videoMetaMap={videoMetaMap}
                 playbackStateMap={playbackStateMap}
                 fetchTabMemory={fetchTabDetails}
+                fetchVideoMeta={fetchVideoMeta}
                 closeButtonBehavior={settings.closeButtonBehavior}
                 setEditTitle={setEditTitle}
                 startRename={startRename}
@@ -1242,6 +1332,8 @@ function SidePanel() {
                 changeQueueColor={changeQueueColor}
                 bookmarkWholeQueue={handleBookmarkQueue}
                 archiveQueue={archiveQueue}
+                moveQueueToWindow={handleMoveQueueToWindow}
+                moveQueueToNewWindow={handleMoveQueueToNewWindow}
                 deleteQueue={deleteQueue}
                 onQueueDragStart={handleQueueDragStart}
                 onQueueDragOver={handleQueueDragOver}
@@ -1264,6 +1356,7 @@ function SidePanel() {
 
             <UngroupedTabsSection
               tabs={filteredUngrouped}
+              windows={windows}
               hasQueues={filteredQueues.length > 0}
               isDraggingGroupedTab={isDraggingGroupedTab}
               tabViewMode={settings.tabViewMode}
@@ -1289,8 +1382,10 @@ function SidePanel() {
               tabMemoryMap={tabMemoryMap}
               pageImageMap={pageImageMap}
               videoTitleMap={videoTitleMap}
+              videoMetaMap={videoMetaMap}
               playbackStateMap={playbackStateMap}
               fetchTabMemory={fetchTabDetails}
+              fetchVideoMeta={fetchVideoMeta}
               onDropToUngroup={handleDropToUngroup}
               onTabDragStart={handleTabDragStart}
               onTabDragOver={handleTabDragOver}
@@ -1330,6 +1425,8 @@ function SidePanel() {
             totalTabs={totalTabs}
             loadedTabs={loadedTabs}
             ramMb={ramMb}
+            windows={windows}
+            onFocusWindow={handleFocusWindow}
             showScrollHelperButtons={settings.showScrollHelperButtons}
             scrollDirection={scrollDirection}
             onScrollClick={handleScrollClick}

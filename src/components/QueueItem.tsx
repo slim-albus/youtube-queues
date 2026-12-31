@@ -1,9 +1,11 @@
 import React, { memo, useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import {
+  AppWindow,
   ArrowUpDown,
   Bookmark,
   BookmarkPlus,
+  ExternalLink,
   Moon,
   Pencil,
   Play,
@@ -13,8 +15,9 @@ import {
 } from "lucide-react"
 
 import { CloseButtonBehavior, TabViewMode } from "../lib/settings"
-import { Queue, Tab, TabGroup } from "../lib/types"
+import { Queue, Tab, TabGroup, WindowSummary } from "../lib/types"
 import { cn, extractVideoId, getGroupPalette } from "../lib/utils"
+import { VideoMetadata } from "../lib/video-metadata"
 import { HighlightText } from "./HighlightText"
 import { TabItem } from "./TabItem"
 
@@ -34,6 +37,7 @@ const GROUP_COLORS: chrome.tabGroups.ColorEnum[] = [
 
 interface QueueItemProps {
   queue: Queue
+  windows: WindowSummary[]
   isDark: boolean
   editingGroupId: number | null
   editTitle: string
@@ -55,8 +59,10 @@ interface QueueItemProps {
   tabMemoryMap: Record<number, number>
   pageImageMap: Record<number, string>
   videoTitleMap: Record<string, string>
+  videoMetaMap: Record<string, VideoMetadata>
   playbackStateMap: Record<number, boolean>
   fetchTabMemory: (tabId: number) => void
+  fetchVideoMeta: (tab: Tab) => void
   setEditTitle: (val: string) => void
   startRename: (group: TabGroup, e: React.MouseEvent) => void
   saveRename: (groupId: number) => void
@@ -69,6 +75,8 @@ interface QueueItemProps {
   changeQueueColor: (queue: Queue, color: chrome.tabGroups.ColorEnum) => void
   bookmarkWholeQueue: (queue: Queue) => void
   archiveQueue: (queue: Queue) => void
+  moveQueueToWindow: (queue: Queue, windowId: number) => void
+  moveQueueToNewWindow: (queue: Queue) => void
   deleteQueue: (queue: Queue) => void
   onQueueDragStart: (e: React.DragEvent, queue: Queue) => void
   onQueueDragOver: (e: React.DragEvent, queue: Queue) => void
@@ -90,6 +98,7 @@ interface QueueItemProps {
 
 export const QueueItem = memo(function QueueItem({
   queue,
+  windows,
   isDark,
   editingGroupId,
   editTitle,
@@ -111,8 +120,10 @@ export const QueueItem = memo(function QueueItem({
   tabMemoryMap,
   pageImageMap,
   videoTitleMap,
+  videoMetaMap,
   playbackStateMap,
   fetchTabMemory,
+  fetchVideoMeta,
   setEditTitle,
   startRename,
   saveRename,
@@ -125,6 +136,8 @@ export const QueueItem = memo(function QueueItem({
   changeQueueColor,
   bookmarkWholeQueue,
   archiveQueue,
+  moveQueueToWindow,
+  moveQueueToNewWindow,
   deleteQueue,
   onQueueDragStart,
   onQueueDragOver,
@@ -160,6 +173,15 @@ export const QueueItem = memo(function QueueItem({
   }, [isCollapsed])
 
   const palette = getGroupPalette(queue.group.color, isDark)
+  const queueWindow = useMemo(
+    () => windows.find((w) => w.id === queue.group.windowId),
+    [windows, queue.group.windowId]
+  )
+  const otherWindows = useMemo(
+    () => windows.filter((w) => w.id !== queue.group.windowId),
+    [windows, queue.group.windowId]
+  )
+  const showWindowBadge = windows.length > 1 && queueWindow !== undefined
   const { loadedCount, audioTabs, allAudioMuted } = useMemo(() => {
     let loaded = 0
     const audio: Tab[] = []
@@ -203,8 +225,9 @@ export const QueueItem = memo(function QueueItem({
   }, [menuOpen])
 
   const openMenuAt = (clientX: number, clientY: number) => {
-    const menuWidth = 196
-    const menuHeight = loadedCount > 0 ? 355 : 325
+    const menuWidth = 204
+    const extraWinRows = otherWindows.length + 1
+    const menuHeight = (loadedCount > 0 ? 395 : 365) + extraWinRows * 28
     const x = Math.max(8, Math.min(clientX, window.innerWidth - menuWidth - 8))
     const fitsBelow = clientY + menuHeight <= window.innerHeight - 8
     const y = fitsBelow
@@ -345,8 +368,16 @@ export const QueueItem = memo(function QueueItem({
             )}
           </div>
 
-          {/* Right: Audio badge + Tab count */}
+          {/* Right: Window badge + Audio badge + Tab count */}
           <div className="flex items-center shrink-0 gap-1.5">
+            {showWindowBadge && (
+              <span
+                className="text-[9.5px] font-bold tabular-nums px-1 py-[1px] rounded bg-black/15 opacity-80 leading-none"
+                title={`Window ${queueWindow.index}`}>
+                W{queueWindow.index}
+              </span>
+            )}
+
             {showAudioIndicator && audioTabs.length > 0 && (
               <button
                 type="button"
@@ -410,6 +441,10 @@ export const QueueItem = memo(function QueueItem({
                       realMemoryMb={tabMemoryMap[tab.id!]}
                       pageImageUrl={pageImageMap[tab.id!]}
                       cachedTitle={videoId ? videoTitleMap[videoId] : undefined}
+                      videoMeta={videoId ? videoMetaMap[videoId] : undefined}
+                      windowLabel={
+                        showWindowBadge ? `W${queueWindow.index}` : undefined
+                      }
                       isPlayingOverride={playbackStateMap[tab.id!]}
                       searchQuery={searchQuery}
                       isBeingDragged={draggedTabId === tab.id}
@@ -419,6 +454,7 @@ export const QueueItem = memo(function QueueItem({
                           : null
                       }
                       onHoverTab={fetchTabMemory}
+                      onRequestVideoMeta={fetchVideoMeta}
                       activeTabId={activeTabId}
                       onDragStart={onTabDragStart}
                       onDragOver={onTabDragOver}
@@ -457,7 +493,7 @@ export const QueueItem = memo(function QueueItem({
             role="menu"
             style={{ left: `${menuPos.x}px`, top: `${menuPos.y}px` }}
             onClick={(e) => e.stopPropagation()}
-            className="ytq-pop fixed z-[100] w-[196px] bg-popover text-popover-foreground border border-border rounded-xl shadow-2xl p-1.5 text-xs select-none">
+            className="ytq-pop fixed z-[100] w-[204px] max-h-[calc(100vh-16px)] overflow-y-auto bg-popover text-popover-foreground border border-border rounded-xl shadow-2xl p-1.5 text-xs select-none">
             <button
               type="button"
               role="menuitem"
@@ -604,6 +640,49 @@ export const QueueItem = memo(function QueueItem({
                 {item.label}
               </button>
             ))}
+
+            <div className="my-1 mx-1 border-t border-border/80" />
+            <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+              <AppWindow size={10} strokeWidth={1.75} aria-hidden="true" />
+              <span>Move to window</span>
+            </div>
+
+            {otherWindows.map((win) => (
+              <button
+                key={win.id}
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenuPos(null)
+                  moveQueueToWindow(queue, win.id)
+                }}
+                className="w-full text-left px-2.5 py-1.5 rounded-md hover:bg-surface-active flex items-center justify-between gap-2 transition-colors text-popover-foreground focus-visible:outline-none focus-visible:bg-surface-active">
+                <span className="truncate">
+                  Window {win.index}
+                  {win.isCurrent ? " (current)" : ""}
+                </span>
+                <span className="text-[10.5px] text-muted-foreground tabular-nums shrink-0">
+                  {win.queueCount}
+                </span>
+              </button>
+            ))}
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setMenuPos(null)
+                moveQueueToNewWindow(queue)
+              }}
+              className="w-full text-left px-2.5 py-1.5 rounded-md hover:bg-surface-active flex items-center gap-2 transition-colors text-popover-foreground focus-visible:outline-none focus-visible:bg-surface-active">
+              <ExternalLink
+                size={12}
+                strokeWidth={1.75}
+                className="text-muted-foreground"
+                aria-hidden="true"
+              />
+              <span>New window</span>
+            </button>
 
             <div className="my-1 mx-1 border-t border-border/80" />
             <button

@@ -8,6 +8,7 @@ import {
   isYoutubeRedirectUrl,
   isYoutubeUrl
 } from "../lib/utils"
+import { extractVideoMetadataFromDocument } from "../lib/video-metadata"
 
 export const config: PlasmoCSConfig = {
   matches: ["*://*.youtube.com/*"],
@@ -84,6 +85,16 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
 
   if (request.action === "getPageImage") {
     sendResponse({ imageUrl: getPageAvatarOrImage() })
+    return true
+  }
+
+  if (request.action === "getVideoMetadata") {
+    const videoId = extractVideoId(window.location.href)
+    sendResponse({
+      metadata: videoId
+        ? extractVideoMetadataFromDocument(document, videoId)
+        : null
+    })
     return true
   }
 
