@@ -184,8 +184,6 @@ export const TabItem = memo(function TabItem({
   if (pageType === "video") {
     if (videoMeta?.viewCount) metaParts.push(`${videoMeta.viewCount} views`)
     if (videoMeta?.publishedText) metaParts.push(videoMeta.publishedText)
-  } else if (pageType === "home") {
-    metaParts.push("Home feed")
   } else if (pageType === "search") {
     metaParts.push("Search results")
   } else if (pageType === "subscriptions") {
@@ -431,7 +429,7 @@ export const TabItem = memo(function TabItem({
       search: {
         icon: Search,
         label: "SEARCH",
-        tint: "from-sky-500/15 via-secondary/80 to-card text-sky-400/90"
+        tint: "from-secondary/90 via-secondary/60 to-card text-foreground/90"
       },
       subscriptions: {
         icon: Clapperboard,
@@ -470,13 +468,10 @@ export const TabItem = memo(function TabItem({
     return (
       <div
         className={cn(
-          "relative w-[96px] h-[54px] rounded-[7px] overflow-hidden shrink-0 bg-gradient-to-br from-[#ff0000]/18 via-secondary/85 to-card ring-1 ring-inset ring-black/10 dark:ring-white/10 flex flex-col items-center justify-center gap-1 transition-opacity motion-reduce:transition-none",
+          "relative w-[96px] h-[54px] rounded-[7px] overflow-hidden shrink-0 bg-gradient-to-br from-[#ff0000]/18 via-secondary/85 to-card ring-1 ring-inset ring-black/10 dark:ring-white/10 flex items-center justify-center transition-opacity motion-reduce:transition-none",
           dimClass
         )}>
-        <YouTubeIcon size={22} />
-        <span className="text-[8.5px] font-bold tracking-[0.12em] text-foreground/65 leading-none">
-          HOME
-        </span>
+        <YouTubeIcon size={28} />
       </div>
     )
   }

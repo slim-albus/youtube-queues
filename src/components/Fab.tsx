@@ -52,18 +52,15 @@ export const Fab = memo(function Fab({
         onClick={() => onFocusWindow(win.id)}
         title={`Window ${win.index}${win.isCurrent ? " (current)" : ""} • ${win.queueCount} queue${win.queueCount === 1 ? "" : "s"} · ${win.tabCount} YouTube tab${win.tabCount === 1 ? "" : "s"} — Click to focus`}
         className={cn(
-          "inline-flex items-center gap-1 px-1.5 h-5 rounded-md text-[10.5px] font-medium tabular-nums shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-          win.isCurrent
-            ? "bg-surface-active text-foreground"
-            : win.queueCount > 0
-              ? "text-foreground/75 hover:bg-surface-hover hover:text-foreground"
-              : "text-muted-foreground/75 hover:bg-surface-hover hover:text-foreground"
+          "inline-flex items-center gap-1 px-1.5 h-6 rounded-md text-[11.5px] font-medium tabular-nums shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          windows.length > 1 && win.isCurrent
+            ? "bg-surface-hover/90 text-foreground"
+            : "text-muted-foreground/85 hover:bg-surface-hover/70 hover:text-foreground"
         )}>
-        <AppWindow size={10} strokeWidth={1.75} aria-hidden="true" className="opacity-70" />
+        <AppWindow size={11} strokeWidth={1.75} aria-hidden="true" className="opacity-65" />
         <span>W{win.index}</span>
-        <span className="text-muted-foreground/80 font-normal">
-          {win.queueCount}
-        </span>
+        <span className="opacity-55 font-normal">·</span>
+        <span className="opacity-80 font-normal">{win.queueCount}</span>
       </button>
     ))
 
@@ -143,28 +140,28 @@ export const Fab = memo(function Fab({
         <>
           {windows.length > 1 && renderWindowChips(true)}
           <div className="w-full h-7 flex items-center justify-between gap-2">
-            {/* Calm inline stats + single-window indicator */}
+            {/* Larger, crisp inline stats + subtle window switcher */}
             <div className="flex items-center gap-1.5 min-w-0">
               <div
-                className="flex items-center gap-1.5 select-none tabular-nums min-w-0 truncate text-[11.5px] leading-none"
+                className="flex items-baseline gap-1.5 select-none tabular-nums min-w-0 truncate text-[13px] leading-none"
                 title={`${loadedTabs} active of ${totalTabs} total YouTube tabs • Estimated ${ramLabel} RAM (~240 MB per loaded video, 0 MB sleeping)`}>
-                <span className="font-semibold text-foreground/95">
+                <span className="font-semibold text-foreground">
                   {loadedTabs}
                   <span className="text-muted-foreground font-normal">
                     /{totalTabs}
                   </span>
                 </span>
-                <span className="text-border" aria-hidden="true">
+                <span className="text-muted-foreground/40 text-xs" aria-hidden="true">
                   ·
                 </span>
-                <span className="text-muted-foreground font-medium tracking-[-0.01em]">
+                <span className="text-foreground/85 font-medium tracking-[-0.01em]">
                   {ramLabel}
                 </span>
               </div>
 
               {windows.length === 1 && (
                 <>
-                  <span className="text-border text-[11px]" aria-hidden="true">
+                  <span className="text-muted-foreground/35 text-xs" aria-hidden="true">
                     ·
                   </span>
                   {renderWindowChips(false)}
@@ -172,17 +169,17 @@ export const Fab = memo(function Fab({
               )}
             </div>
 
-            {/* Matched, understated quick actions */}
+            {/* Balanced, cohesive quick actions */}
             <div className="flex items-center gap-1 shrink-0">
               <button
                 type="button"
                 onClick={onOpenNewYoutubeTab}
                 aria-label="Open new YouTube tab"
-                className="group w-7 h-7 flex items-center justify-center rounded-md hover:bg-surface-hover active:scale-95 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="group w-7 h-7 flex items-center justify-center rounded-lg hover:bg-surface-hover active:scale-95 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 title="New YouTube tab">
                 <YouTubeIcon
-                  size={16}
-                  className="opacity-85 group-hover:opacity-100 transition-opacity"
+                  size={18}
+                  className="opacity-90 group-hover:opacity-100 transition-opacity"
                 />
               </button>
 
@@ -190,9 +187,9 @@ export const Fab = memo(function Fab({
                 type="button"
                 onClick={() => setIsCreatingQueue(true)}
                 aria-label="Create new queue"
-                className="w-7 h-7 flex items-center justify-center rounded-md bg-primary text-primary-foreground hover:opacity-90 active:scale-95 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="w-7 h-7 flex items-center justify-center rounded-lg bg-secondary hover:bg-surface-active border border-border/70 text-foreground active:scale-95 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 title="New queue">
-                <Plus size={14} strokeWidth={2.25} aria-hidden="true" />
+                <Plus size={15} strokeWidth={2.2} aria-hidden="true" />
               </button>
             </div>
           </div>
