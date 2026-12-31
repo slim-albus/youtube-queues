@@ -94,7 +94,7 @@ function SidePanel() {
     null
   )
 
-  const { toast, showToast } = useToast()
+  const { toast, showToast, dismissToast } = useToast()
   const isDark = useTheme(settings.theme)
   const {
     queues,
@@ -109,6 +109,7 @@ function SidePanel() {
     pageImageMap,
     videoTitleMap,
     videoMetaMap,
+    watchProgressMap,
     playbackStateMap,
     fetchTabDetails,
     fetchVideoMeta,
@@ -136,6 +137,10 @@ function SidePanel() {
   // Keep fresh refs so callbacks passed to memoized children stay referentially stable
   const queuesRef = useRef(queues)
   queuesRef.current = queues
+  const ungroupedTabsRef = useRef(ungroupedTabs)
+  ungroupedTabsRef.current = ungroupedTabs
+  const videoMetaMapRef = useRef(videoMetaMap)
+  videoMetaMapRef.current = videoMetaMap
   const windowsRef = useRef(windows)
   windowsRef.current = windows
   const settingsRef = useRef(settings)
@@ -440,14 +445,269 @@ function SidePanel() {
     [showToast]
   )
 
+  const showUndoToast = useCallback(
+    (message: string, onUndo: () => Promise<void> | void) => {
+      if (settingsRef.current.enableUndoToast) {
+        showToast(message, {
+          label: "Undo",
+          onClick: () => {
+            dismissToast()
+            void onUndo()
+          }
+        })
+      } else {
+        showToast(message)
+      }
+    },
+    [showToast, dismissToast]
+  )
+
+  const restoreTabSnapshots = useCallback(
+    async (
+      items: {
+        url: string
+        windowId: number
+        index: number
+        groupId?: number
+        groupTitle?: string
+        groupColor?: chrome.tabGroups.ColorEnum
+        groupCollapsed?: boolean
+      }[]
+    ) => {
+      const noneGroupId = chrome.tabGroups.TAB_GROUP_ID_NONE
+      const createdByGroupKey = new Map<
+        string,
+        {
+          ids: number[]
+          originalGroupId?: number
+          title?: string
+          color?: chrome.tabGroups.ColorEnum
+          collapsed?: boolean
+          windowId: number
+        }
+      >()
+
+      for (const item of items) {
+        if (!item.url) continue
+        try {
+          const newTab = await chrome.tabs.create({
+            url: item.url,
+            windowId: item.windowId,
+            active: false
+          })
+          if (!newTab.id) continue
+          if (item.groupId !== undefined && item.groupId !== noneGroupId) {
+            const key = `${item.windowId}:${item.groupId}`
+            let bucket = createdByGroupKey.get(key)
+            if (!bucket) {
+              bucket = {
+                ids: [],
+                originalGroupId: item.groupId,
+                title: item.groupTitle,
+                color: item.groupColor,
+                collapsed: item.groupCollapsed,
+                windowId: item.windowId
+              }
+              createdByGroupKey.set(key, bucket)
+            }
+            bucket.ids.push(newTab.id)
+          }
+        } catch {
+          // Window may have closed
+        }
+      }
+
+      for (const bucket of createdByGroupKey.values()) {
+        if (bucket.ids.length === 0) continue
+        let targetGroupExists = false
+        if (bucket.originalGroupId !== undefined) {
+          try {
+            await chrome.tabGroups.get(bucket.originalGroupId)
+            targetGroupExists = true
+          } catch {
+            targetGroupExists = false
+          }
+        }
+        try {
+          if (targetGroupExists && bucket.originalGroupId !== undefined) {
+            await chrome.tabs.group({
+              tabIds: bucket.ids,
+              groupId: bucket.originalGroupId
+            })
+          } else {
+            const newGroupId = await chrome.tabs.group({
+              tabIds: bucket.ids,
+              createProperties: { windowId: bucket.windowId }
+            })
+            await chrome.tabGroups.update(newGroupId, {
+              title: bucket.title || "Restored Queue",
+              color: bucket.color || "grey",
+              collapsed:
+                settingsRef.current.keepBrowserGroupsCollapsed ||
+                Boolean(bucket.collapsed)
+            })
+          }
+        } catch {
+          // Non-fatal if group update fails
+        }
+      }
+      loadData()
+    },
+    [loadData]
+  )
+
   const deleteQueue = useCallback(
     async (queue: Queue) => {
+      const snapshots = queue.tabs
+        .filter((t) => Boolean(t.url || t.pendingUrl))
+        .map((t) => ({
+          url: (t.url || t.pendingUrl)!,
+          windowId: t.windowId,
+          index: t.index,
+          groupId: queue.group.id,
+          groupTitle: queue.group.title,
+          groupColor: queue.group.color,
+          groupCollapsed: queue.group.collapsed
+        }))
       const tabIds = queue.tabs.map((t) => t.id!).filter(Boolean)
       await chrome.tabs.remove(tabIds)
-      showToast(`Closed "${queue.group.title || "Unnamed"}"`)
+      showUndoToast(
+        `Closed "${queue.group.title || "Unnamed"}"`,
+        () => restoreTabSnapshots(snapshots)
+      )
     },
-    [showToast]
+    [showUndoToast, restoreTabSnapshots]
   )
+
+  const handleDeduplicateTabs = useCallback(async () => {
+    const allTabs = await chrome.tabs.query({ url: "*://*.youtube.com/*" })
+    const allGroups = await chrome.tabGroups.query({})
+    const groupById = new Map<number, TabGroup>()
+    for (const g of allGroups) groupById.set(g.id, g)
+
+    const byVideoId = new Map<string, Tab[]>()
+    for (const tab of allTabs) {
+      const vId = extractVideoId(tab.url || tab.pendingUrl)
+      if (!vId || !tab.id) continue
+      const list = byVideoId.get(vId) || []
+      list.push(tab)
+      byVideoId.set(vId, list)
+    }
+
+    const toClose: Tab[] = []
+    for (const list of byVideoId.values()) {
+      if (list.length <= 1) continue
+      // Keep active tab first, otherwise loaded copy, otherwise first copy
+      list.sort((a, b) => {
+        if (a.active !== b.active) return a.active ? -1 : 1
+        if (Boolean(a.discarded) !== Boolean(b.discarded)) {
+          return a.discarded ? 1 : -1
+        }
+        return a.index - b.index
+      })
+      toClose.push(...list.slice(1))
+    }
+
+    if (toClose.length === 0) {
+      showToast("No duplicate video tabs")
+      return
+    }
+
+    const snapshots = toClose
+      .filter((t) => Boolean(t.url || t.pendingUrl))
+      .map((t) => {
+        const g = groupById.get(t.groupId)
+        return {
+          url: (t.url || t.pendingUrl)!,
+          windowId: t.windowId,
+          index: t.index,
+          groupId: t.groupId,
+          groupTitle: g?.title,
+          groupColor: g?.color,
+          groupCollapsed: g?.collapsed
+        }
+      })
+
+    await chrome.tabs.remove(toClose.map((t) => t.id!)).catch(() => {})
+    showUndoToast(
+      `Closed ${toClose.length} duplicate tab${toClose.length === 1 ? "" : "s"}`,
+      () => restoreTabSnapshots(snapshots)
+    )
+    loadData()
+  }, [showToast, showUndoToast, restoreTabSnapshots, loadData])
+
+  const handleGroupStraysByChannel = useCallback(async () => {
+    const strays = ungroupedTabsRef.current
+    if (strays.length < 2) {
+      showToast("Need at least 2 ungrouped tabs")
+      return
+    }
+
+    const metaMap = videoMetaMapRef.current
+    const buckets = new Map<string, Tab[]>()
+    for (const tab of strays) {
+      if (!tab.id) continue
+      const vId = extractVideoId(tab.url || tab.pendingUrl)
+      const channel = (vId && metaMap[vId]?.channelName?.trim()) || ""
+      if (!channel) continue
+      const list = buckets.get(channel) || []
+      list.push(tab)
+      buckets.set(channel, list)
+    }
+
+    const palette: chrome.tabGroups.ColorEnum[] = [
+      "blue",
+      "green",
+      "purple",
+      "orange",
+      "cyan",
+      "pink",
+      "yellow",
+      "red"
+    ]
+    let groupedTabs = 0
+    let createdGroups = 0
+
+    for (const [channel, tabs] of buckets.entries()) {
+      if (tabs.length < 2) continue
+      // Group per window so Chrome never errors across windows
+      const byWin = new Map<number, number[]>()
+      for (const t of tabs) {
+        if (!t.id) continue
+        const ids = byWin.get(t.windowId) || []
+        ids.push(t.id)
+        byWin.set(t.windowId, ids)
+      }
+      for (const [winId, tabIds] of byWin.entries()) {
+        if (tabIds.length < 2) continue
+        try {
+          const groupId = await chrome.tabs.group({
+            tabIds,
+            createProperties: { windowId: winId }
+          })
+          await chrome.tabGroups.update(groupId, {
+            title: channel,
+            color: palette[createdGroups % palette.length],
+            collapsed: settingsRef.current.keepBrowserGroupsCollapsed
+          })
+          groupedTabs += tabIds.length
+          createdGroups++
+        } catch {
+          // Skip transient errors
+        }
+      }
+    }
+
+    if (createdGroups > 0) {
+      showToast(
+        `Grouped ${groupedTabs} tabs into ${createdGroups} queue${createdGroups === 1 ? "" : "s"}`
+      )
+      loadData()
+    } else {
+      for (const t of strays) fetchVideoMeta(t)
+      showToast("No matching channels yet — loading metadata, try again shortly")
+    }
+  }, [showToast, fetchVideoMeta, loadData])
 
   const handleMoveQueueToWindow = useCallback(
     async (queue: Queue, windowId: number) => {
@@ -693,10 +953,45 @@ function SidePanel() {
     loadData()
   }, [loadData])
 
-  const closeTab = useCallback(async (tabId: number, e: React.MouseEvent) => {
-    e.stopPropagation()
-    await chrome.tabs.remove(tabId)
-  }, [])
+  const closeTab = useCallback(
+    async (tabId: number, e: React.MouseEvent) => {
+      e.stopPropagation()
+      let snapshot: {
+        url: string
+        windowId: number
+        index: number
+        groupId?: number
+        groupTitle?: string
+        groupColor?: chrome.tabGroups.ColorEnum
+        groupCollapsed?: boolean
+      } | null = null
+      try {
+        const tab = await chrome.tabs.get(tabId)
+        const url = tab.url || tab.pendingUrl
+        if (url) {
+          const q = queuesRef.current.find(
+            (queue) => queue.group.id === tab.groupId
+          )
+          snapshot = {
+            url,
+            windowId: tab.windowId,
+            index: tab.index,
+            groupId: tab.groupId,
+            groupTitle: q?.group.title,
+            groupColor: q?.group.color,
+            groupCollapsed: q?.group.collapsed
+          }
+        }
+      } catch {
+        // Tab may already be closing
+      }
+      await chrome.tabs.remove(tabId).catch(() => {})
+      if (snapshot) {
+        showUndoToast("Closed tab", () => restoreTabSnapshots([snapshot!]))
+      }
+    },
+    [showUndoToast, restoreTabSnapshots]
+  )
 
   const unloadTab = useCallback(
     async (tabId: number, e: React.MouseEvent) => {
@@ -1181,10 +1476,12 @@ function SidePanel() {
         hasTabs={totalTabs > 0}
         allCollapsed={allCollapsed}
         tabViewMode={settings.tabViewMode}
+        showDeduplicateButton={settings.enableDeduplicateButton}
         onJumpToCurrentQueue={handleJumpToCurrentQueue}
         onToggleViewMode={handleToggleViewMode}
         onToggleCollapseAll={handleToggleCollapseAll}
         onUnloadAllOtherTabs={handleUnloadAllOtherTabs}
+        onDeduplicateTabs={handleDeduplicateTabs}
         searchOpen={searchOpen}
         setSearchOpen={setSearchOpen}
         searchQuery={searchQuery}
@@ -1309,6 +1606,7 @@ function SidePanel() {
                 }
                 stickyHeaders={settings.stickyQueueHeaders && !hasActiveFilter}
                 showAudioIndicator={settings.showAudioIndicator}
+                showWatchProgress={settings.showWatchProgress}
                 showQueueColorTint={settings.showQueueColorTint}
                 tabViewMode={settings.tabViewMode}
                 searchQuery={deferredSearchQuery}
@@ -1316,6 +1614,7 @@ function SidePanel() {
                 pageImageMap={pageImageMap}
                 videoTitleMap={videoTitleMap}
                 videoMetaMap={videoMetaMap}
+                watchProgressMap={watchProgressMap}
                 playbackStateMap={playbackStateMap}
                 fetchTabMemory={fetchTabDetails}
                 fetchVideoMeta={fetchVideoMeta}
@@ -1362,6 +1661,9 @@ function SidePanel() {
               tabViewMode={settings.tabViewMode}
               searchQuery={deferredSearchQuery}
               showAudioIndicator={settings.showAudioIndicator}
+              showWatchProgress={settings.showWatchProgress}
+              showGroupStraysButton={settings.enableGroupStraysButton}
+              onGroupStrays={handleGroupStraysByChannel}
               closeButtonBehavior={settings.closeButtonBehavior}
               activeTabId={activeTabId}
               draggedTabId={
@@ -1383,6 +1685,7 @@ function SidePanel() {
               pageImageMap={pageImageMap}
               videoTitleMap={videoTitleMap}
               videoMetaMap={videoMetaMap}
+              watchProgressMap={watchProgressMap}
               playbackStateMap={playbackStateMap}
               fetchTabMemory={fetchTabDetails}
               fetchVideoMeta={fetchVideoMeta}
@@ -1411,8 +1714,16 @@ function SidePanel() {
             <div
               role="status"
               aria-live="polite"
-              className="ytq-toast absolute bottom-14 left-1/2 -translate-x-1/2 z-50 bg-popover text-popover-foreground border border-border px-3 py-1 rounded-full shadow-lg text-[11.5px] font-medium whitespace-nowrap pointer-events-none">
-              {toast}
+              className="ytq-toast absolute bottom-14 left-1/2 -translate-x-1/2 z-50 bg-popover text-popover-foreground border border-border px-3 py-1 rounded-full shadow-lg text-[11.5px] font-medium whitespace-nowrap flex items-center gap-2">
+              <span className="pointer-events-none">{toast.message}</span>
+              {toast.action && (
+                <button
+                  type="button"
+                  onClick={toast.action.onClick}
+                  className="text-brand font-semibold hover:opacity-80 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded px-0.5">
+                  {toast.action.label}
+                </button>
+              )}
             </div>
           )}
 
@@ -1456,8 +1767,40 @@ function SidePanel() {
             loadData()
           }}
           onUnloadAllOtherTabs={handleUnloadAllOtherTabs}
-          onCloseTab={(tabId) => {
-            chrome.tabs.remove(tabId).catch(() => {})
+          onCloseTab={async (tabId) => {
+            let snapshot: {
+              url: string
+              windowId: number
+              index: number
+              groupId?: number
+              groupTitle?: string
+              groupColor?: chrome.tabGroups.ColorEnum
+              groupCollapsed?: boolean
+            } | null = null
+            try {
+              const tab = await chrome.tabs.get(tabId)
+              const url = tab.url || tab.pendingUrl
+              if (url) {
+                const q = queuesRef.current.find(
+                  (queue) => queue.group.id === tab.groupId
+                )
+                snapshot = {
+                  url,
+                  windowId: tab.windowId,
+                  index: tab.index,
+                  groupId: tab.groupId,
+                  groupTitle: q?.group.title,
+                  groupColor: q?.group.color,
+                  groupCollapsed: q?.group.collapsed
+                }
+              }
+            } catch {
+              // Tab may already be closing
+            }
+            await chrome.tabs.remove(tabId).catch(() => {})
+            if (snapshot) {
+              showUndoToast("Closed tab", () => restoreTabSnapshots([snapshot!]))
+            }
             loadData()
           }}
           onCopyUrl={handleCopyUrl}

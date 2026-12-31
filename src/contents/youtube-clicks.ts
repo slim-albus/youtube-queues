@@ -9,6 +9,7 @@ import {
   isYoutubeUrl
 } from "../lib/utils"
 import { extractVideoMetadataFromDocument } from "../lib/video-metadata"
+import { shouldResumePlayback, WatchProgressEntry } from "../lib/watch-progress"
 
 export const config: PlasmoCSConfig = {
   matches: ["*://*.youtube.com/*"],
@@ -164,6 +165,168 @@ function emitPlaybackState(target: EventTarget | null) {
 window.addEventListener("play", (e) => emitPlaybackState(e.target), true)
 window.addEventListener("pause", (e) => emitPlaybackState(e.target), true)
 window.addEventListener("ended", (e) => emitPlaybackState(e.target), true)
+
+// --- Watch progress tracking, resume playback & auto-advance ---
+const PROGRESS_THROTTLE_MS = 5_000
+const resumedVideoIds = new Set<string>()
+let lastProgressSentAt = 0
+let lastProgressVideoId: string | null = null
+let resumeObserver: MutationObserver | null = null
+
+function reportWatchProgress(force = false): void {
+  if (
+    !cachedSettings.showWatchProgress &&
+    !cachedSettings.enableResumePlayback
+  ) {
+    return
+  }
+  const videoId = extractVideoId(window.location.href)
+  if (!videoId) return
+  if (document.querySelector(".ad-showing")) return
+
+  const video = getMainVideo()
+  if (!video || !Number.isFinite(video.duration) || video.duration <= 0) return
+
+  const now = Date.now()
+  if (
+    !force &&
+    videoId === lastProgressVideoId &&
+    now - lastProgressSentAt < PROGRESS_THROTTLE_MS
+  ) {
+    return
+  }
+  lastProgressSentAt = now
+  lastProgressVideoId = videoId
+
+  try {
+    chrome.runtime
+      .sendMessage({
+        action: "saveWatchProgress",
+        videoId,
+        currentTime: video.currentTime,
+        duration: video.duration
+      })
+      .catch(() => {})
+  } catch {
+    // Extension context invalidated
+  }
+}
+
+function trySeekVideo(video: HTMLVideoElement, targetTime: number): void {
+  const apply = () => {
+    if (video.duration > 0 && targetTime < video.duration * 0.95) {
+      video.currentTime = targetTime
+    }
+  }
+  if (video.readyState >= 1) {
+    apply()
+  } else {
+    video.addEventListener("loadedmetadata", apply, { once: true })
+  }
+}
+
+function clearResumeObserver(): void {
+  if (resumeObserver) {
+    resumeObserver.disconnect()
+    resumeObserver = null
+  }
+}
+
+async function attemptResumePlayback(): Promise<void> {
+  clearResumeObserver()
+  if (!cachedSettings.enableResumePlayback) return
+
+  const url = new URL(window.location.href)
+  if (url.searchParams.has("t") || url.hash.includes("t=")) return
+
+  const videoId = extractVideoId(url.href)
+  if (!videoId || resumedVideoIds.has(videoId)) return
+  resumedVideoIds.add(videoId)
+
+  try {
+    const res = await chrome.runtime.sendMessage({
+      action: "getWatchProgress",
+      videoId
+    })
+    const entry = res?.entry as WatchProgressEntry | undefined
+    if (!shouldResumePlayback(entry) || !entry) return
+
+    const targetTime = entry.currentTime
+    const video = getMainVideo()
+    if (video) {
+      trySeekVideo(video, targetTime)
+      return
+    }
+    if (!document.body) return
+    resumeObserver = new MutationObserver(() => {
+      const v = getMainVideo()
+      if (v) {
+        clearResumeObserver()
+        trySeekVideo(v, targetTime)
+      }
+    })
+    resumeObserver.observe(document.body, { childList: true, subtree: true })
+    setTimeout(clearResumeObserver, 10_000)
+  } catch {
+    // Ignore when extension reloads
+  }
+}
+
+window.addEventListener(
+  "timeupdate",
+  (e) => {
+    if (!(e.target instanceof HTMLVideoElement)) return
+    const mainVideo = document.querySelector("video.html5-main-video")
+    if (mainVideo && e.target !== mainVideo) return
+    reportWatchProgress(false)
+  },
+  true
+)
+
+window.addEventListener(
+  "pause",
+  (e) => {
+    if (e.target instanceof HTMLVideoElement) reportWatchProgress(true)
+  },
+  true
+)
+
+window.addEventListener(
+  "ended",
+  (e) => {
+    if (!(e.target instanceof HTMLVideoElement)) return
+    const mainVideo = document.querySelector("video.html5-main-video")
+    if (mainVideo && e.target !== mainVideo) return
+    if (document.querySelector(".ad-showing")) return
+
+    reportWatchProgress(true)
+    if (cachedSettings.autoAdvanceQueue) {
+      try {
+        chrome.runtime.sendMessage({ action: "advanceQueue" }).catch(() => {})
+      } catch {
+        // Extension context invalidated
+      }
+    }
+  },
+  true
+)
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) reportWatchProgress(true)
+})
+window.addEventListener("pagehide", () => reportWatchProgress(true))
+window.addEventListener("yt-navigate-finish", () => {
+  void attemptResumePlayback()
+})
+if (document.readyState === "loading") {
+  document.addEventListener(
+    "DOMContentLoaded",
+    () => void attemptResumePlayback(),
+    { once: true }
+  )
+} else {
+  void attemptResumePlayback()
+}
 
 type ResolvedLink =
   | { kind: "external"; url: string }

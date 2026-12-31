@@ -4,6 +4,7 @@ import {
   Check,
   ChevronsDownUp,
   ChevronsUpDown,
+  CopyMinus,
   LayoutList,
   LocateFixed,
   Moon,
@@ -27,10 +28,12 @@ interface HeaderProps {
   hasTabs: boolean
   allCollapsed: boolean
   tabViewMode: TabViewMode
+  showDeduplicateButton: boolean
   onJumpToCurrentQueue: () => void
   onToggleViewMode: () => void
   onToggleCollapseAll: () => void
   onUnloadAllOtherTabs: () => void
+  onDeduplicateTabs: () => void
   searchOpen: boolean
   setSearchOpen: (open: boolean) => void
   searchQuery: string
@@ -55,10 +58,12 @@ export const Header = memo(function Header({
   hasTabs,
   allCollapsed,
   tabViewMode,
+  showDeduplicateButton,
   onJumpToCurrentQueue,
   onToggleViewMode,
   onToggleCollapseAll,
   onUnloadAllOtherTabs,
+  onDeduplicateTabs,
   searchOpen,
   setSearchOpen,
   searchQuery,
@@ -146,6 +151,17 @@ export const Header = memo(function Header({
                 )}
               </button>
             </>
+          )}
+
+          {hasTabs && showDeduplicateButton && (
+            <button
+              type="button"
+              onClick={onDeduplicateTabs}
+              aria-label="Remove duplicate video tabs"
+              className={iconBtnClass}
+              title="Remove duplicate video tabs">
+              <CopyMinus size={14} strokeWidth={1.75} aria-hidden="true" />
+            </button>
           )}
 
           {hasTabs && (

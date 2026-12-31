@@ -10,6 +10,10 @@ import {
   VIDEO_META_TTL_MS,
   VideoMetadata
 } from "../lib/video-metadata"
+import {
+  WATCH_PROGRESS_CACHE_KEY,
+  WatchProgressEntry
+} from "../lib/watch-progress"
 
 const AVATAR_CACHE_KEY = "ytPageImageCache"
 const MAX_CONCURRENT_META_FETCHES = 3
@@ -192,6 +196,9 @@ export function useQueuesData() {
   const [pageImageMap, setPageImageMap] = useState<Record<number, string>>({})
   const [videoTitleMap, setVideoTitleMap] = useState<Record<string, string>>({})
   const [videoMetaMap, setVideoMetaMap] = useState<Record<string, VideoMetadata>>({})
+  const [watchProgressMap, setWatchProgressMap] = useState<
+    Record<string, WatchProgressEntry>
+  >({})
   const [playbackStateMap, setPlaybackStateMap] = useState<
     Record<number, boolean>
   >({})
@@ -220,7 +227,8 @@ export function useQueuesData() {
       {
         [AVATAR_CACHE_KEY]: {},
         [VIDEO_TITLE_CACHE_KEY]: {},
-        [VIDEO_META_CACHE_KEY]: {}
+        [VIDEO_META_CACHE_KEY]: {},
+        [WATCH_PROGRESS_CACHE_KEY]: {}
       },
       (res) => {
         const cachedAvatars = res[AVATAR_CACHE_KEY]
@@ -237,6 +245,12 @@ export function useQueuesData() {
           videoMetaCacheRef.current = typed
           setVideoMetaMap(typed)
         }
+        const cachedProgress = res[WATCH_PROGRESS_CACHE_KEY]
+        if (cachedProgress && typeof cachedProgress === "object") {
+          setWatchProgressMap(
+            cachedProgress as Record<string, WatchProgressEntry>
+          )
+        }
       }
     )
 
@@ -248,6 +262,15 @@ export function useQueuesData() {
       const titleChange = changes[VIDEO_TITLE_CACHE_KEY]
       if (titleChange?.newValue && typeof titleChange.newValue === "object") {
         setVideoTitleMap(titleChange.newValue as Record<string, string>)
+      }
+      const progressChange = changes[WATCH_PROGRESS_CACHE_KEY]
+      if (
+        progressChange?.newValue &&
+        typeof progressChange.newValue === "object"
+      ) {
+        setWatchProgressMap(
+          progressChange.newValue as Record<string, WatchProgressEntry>
+        )
       }
     }
 
@@ -751,6 +774,7 @@ export function useQueuesData() {
     pageImageMap,
     videoTitleMap,
     videoMetaMap,
+    watchProgressMap,
     playbackStateMap,
     fetchTabDetails,
     fetchVideoMeta,

@@ -1,9 +1,11 @@
 import React, { memo, useState } from "react"
+import { Layers } from "lucide-react"
 
 import { CloseButtonBehavior, TabViewMode } from "../lib/settings"
 import { Tab, WindowSummary } from "../lib/types"
 import { cn, extractVideoId } from "../lib/utils"
 import { VideoMetadata } from "../lib/video-metadata"
+import { WatchProgressEntry } from "../lib/watch-progress"
 import { TabItem } from "./TabItem"
 
 interface UngroupedTabsSectionProps {
@@ -14,6 +16,9 @@ interface UngroupedTabsSectionProps {
   tabViewMode: TabViewMode
   searchQuery?: string
   showAudioIndicator: boolean
+  showWatchProgress: boolean
+  showGroupStraysButton: boolean
+  onGroupStrays: () => void
   closeButtonBehavior: CloseButtonBehavior
   activeTabId: number | null
   draggedTabId: number | null
@@ -23,6 +28,7 @@ interface UngroupedTabsSectionProps {
   pageImageMap: Record<number, string>
   videoTitleMap: Record<string, string>
   videoMetaMap: Record<string, VideoMetadata>
+  watchProgressMap: Record<string, WatchProgressEntry>
   playbackStateMap: Record<number, boolean>
   fetchTabMemory: (tabId: number) => void
   fetchVideoMeta: (tab: Tab) => void
@@ -47,6 +53,9 @@ export const UngroupedTabsSection = memo(function UngroupedTabsSection({
   tabViewMode,
   searchQuery = "",
   showAudioIndicator,
+  showWatchProgress,
+  showGroupStraysButton,
+  onGroupStrays,
   closeButtonBehavior,
   activeTabId,
   draggedTabId,
@@ -56,6 +65,7 @@ export const UngroupedTabsSection = memo(function UngroupedTabsSection({
   pageImageMap,
   videoTitleMap,
   videoMetaMap,
+  watchProgressMap,
   playbackStateMap,
   fetchTabMemory,
   fetchVideoMeta,
@@ -100,30 +110,50 @@ export const UngroupedTabsSection = memo(function UngroupedTabsSection({
         isOverZone && "bg-surface-hover/50 ring-1 ring-ring"
       )}>
       {tabs.length > 0 ? (
-        <div
-          role="list"
-          className={cn(
-            "space-y-0.5 min-w-0",
-            tabViewMode === "detailed" && "space-y-1"
-          )}>
-          {tabs.map((tab) => {
-            const videoId = extractVideoId(tab.url || tab.pendingUrl)
-            const tabWin =
-              windows.length > 1
-                ? windows.find((w) => w.id === tab.windowId)
-                : undefined
-            return (
-              <TabItem
-                key={tab.id}
-                tab={tab}
-                groupColorHex="#9aa0a6"
-                tabViewMode={tabViewMode}
-                showAudioIndicator={showAudioIndicator}
-                closeButtonBehavior={closeButtonBehavior}
-                realMemoryMb={tabMemoryMap[tab.id!]}
-                pageImageUrl={pageImageMap[tab.id!]}
-                cachedTitle={videoId ? videoTitleMap[videoId] : undefined}
-                videoMeta={videoId ? videoMetaMap[videoId] : undefined}
+        <>
+          {showGroupStraysButton && tabs.length >= 2 && (
+            <div className="flex items-center justify-between gap-2 px-1.5 pb-1.5">
+              <span className="text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Ungrouped · {tabs.length}
+              </span>
+              <button
+                type="button"
+                onClick={onGroupStrays}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-secondary/70 hover:bg-surface-hover border border-border/60 text-[10.5px] font-medium text-foreground/90 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                title="Group ungrouped YouTube tabs by channel">
+                <Layers size={10.5} strokeWidth={1.85} aria-hidden="true" />
+                <span>Group by channel</span>
+              </button>
+            </div>
+          )}
+          <div
+            role="list"
+            className={cn(
+              "space-y-0.5 min-w-0",
+              tabViewMode === "detailed" && "space-y-1"
+            )}>
+            {tabs.map((tab) => {
+              const videoId = extractVideoId(tab.url || tab.pendingUrl)
+              const tabWin =
+                windows.length > 1
+                  ? windows.find((w) => w.id === tab.windowId)
+                  : undefined
+              return (
+                <TabItem
+                  key={tab.id}
+                  tab={tab}
+                  groupColorHex="#9aa0a6"
+                  tabViewMode={tabViewMode}
+                  showAudioIndicator={showAudioIndicator}
+                  showWatchProgress={showWatchProgress}
+                  closeButtonBehavior={closeButtonBehavior}
+                  realMemoryMb={tabMemoryMap[tab.id!]}
+                  pageImageUrl={pageImageMap[tab.id!]}
+                  cachedTitle={videoId ? videoTitleMap[videoId] : undefined}
+                  videoMeta={videoId ? videoMetaMap[videoId] : undefined}
+                  watchProgress={
+                    videoId ? watchProgressMap[videoId] : undefined
+                  }
                 windowLabel={tabWin ? `W${tabWin.index}` : undefined}
                 isPlayingOverride={playbackStateMap[tab.id!]}
                 searchQuery={searchQuery}
@@ -149,7 +179,8 @@ export const UngroupedTabsSection = memo(function UngroupedTabsSection({
             />
             )
           })}
-        </div>
+          </div>
+        </>
       ) : (
         <div className="px-2 py-3 text-center text-[11px] text-muted-foreground border border-dashed border-border rounded-lg">
           Drop here to remove from queue

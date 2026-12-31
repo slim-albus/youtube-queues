@@ -198,7 +198,7 @@ export function SettingsForm({
 
   const viewModeOptions: { value: TabViewMode; label: string }[] = [
     { value: "compact", label: "Compact" },
-    { value: "detailed", label: "Thumbnails" }
+    { value: "detailed", label: "Cards" }
   ]
 
   return (
@@ -216,6 +216,12 @@ export function SettingsForm({
           value={settings.tabViewMode}
           options={viewModeOptions}
           onSelect={(tabViewMode) => onChange({ tabViewMode })}
+        />
+        <ToggleRow
+          label="Watch progress bar"
+          description="Shows a subtle red bar on cards indicating how far you've watched."
+          checked={settings.showWatchProgress}
+          onToggle={(showWatchProgress) => onChange({ showWatchProgress })}
         />
         <ToggleRow
           label="Colored queue pills"
@@ -239,6 +245,54 @@ export function SettingsForm({
           checked={settings.showScrollHelperButtons}
           onToggle={(showScrollHelperButtons) =>
             onChange({ showScrollHelperButtons })
+          }
+        />
+      </SettingsSection>
+
+      <SettingsSection title="Playback & Queue Flow">
+        <ToggleRow
+          label="Resume playback position"
+          description="Saves timestamps locally and resumes videos where you left off."
+          checked={settings.enableResumePlayback}
+          onToggle={(enableResumePlayback) =>
+            onChange({ enableResumePlayback })
+          }
+        />
+        <ToggleRow
+          label="Auto-advance to next video"
+          description="Switches to the next video in the queue when the current one ends."
+          checked={settings.autoAdvanceQueue}
+          onToggle={(autoAdvanceQueue) => onChange({ autoAdvanceQueue })}
+        />
+        <ToggleRow
+          label="Pause other videos on play"
+          description="Automatically pauses other playing YouTube tabs when one starts."
+          checked={settings.pauseOtherVideos}
+          onToggle={(pauseOtherVideos) => onChange({ pauseOtherVideos })}
+        />
+      </SettingsSection>
+
+      <SettingsSection title="Quick Actions & Safety">
+        <ToggleRow
+          label="Undo toast for destructive actions"
+          description="Offers an Undo button after closing tabs, deleting queues, or deduplicating."
+          checked={settings.enableUndoToast}
+          onToggle={(enableUndoToast) => onChange({ enableUndoToast })}
+        />
+        <ToggleRow
+          label="One-click group stray tabs"
+          description="Shows a button to group ungrouped YouTube tabs by channel."
+          checked={settings.enableGroupStraysButton}
+          onToggle={(enableGroupStraysButton) =>
+            onChange({ enableGroupStraysButton })
+          }
+        />
+        <ToggleRow
+          label="One-click deduplicate button"
+          description="Shows a header button to close duplicate video tabs across queues."
+          checked={settings.enableDeduplicateButton}
+          onToggle={(enableDeduplicateButton) =>
+            onChange({ enableDeduplicateButton })
           }
         />
       </SettingsSection>
@@ -329,12 +383,6 @@ export function SettingsForm({
           onToggle={(queuePlaylistSidebarVideos) =>
             onChange({ queuePlaylistSidebarVideos })
           }
-        />
-        <ToggleRow
-          label="Pause other videos on play"
-          description="Automatically pauses other playing YouTube tabs when one starts."
-          checked={settings.pauseOtherVideos}
-          onToggle={(pauseOtherVideos) => onChange({ pauseOtherVideos })}
         />
       </SettingsSection>
 

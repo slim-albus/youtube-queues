@@ -25,6 +25,7 @@ import {
   getYoutubePageType
 } from "../lib/utils"
 import { VideoMetadata } from "../lib/video-metadata"
+import { WATCHED_THRESHOLD_PERCENT, WatchProgressEntry } from "../lib/watch-progress"
 import { HighlightText } from "./HighlightText"
 import { YouTubeIcon } from "./YouTubeIcon"
 
@@ -35,12 +36,14 @@ interface TabItemProps {
   groupColorHex: string
   tabViewMode: TabViewMode
   showAudioIndicator: boolean
+  showWatchProgress?: boolean
   closeButtonBehavior: CloseButtonBehavior
   activeTabId: number | null
   realMemoryMb?: number
   pageImageUrl?: string
   cachedTitle?: string
   videoMeta?: VideoMetadata
+  watchProgress?: WatchProgressEntry
   windowLabel?: string
   isPlayingOverride?: boolean
   searchQuery?: string
@@ -66,12 +69,14 @@ export const TabItem = memo(function TabItem({
   groupColorHex,
   tabViewMode,
   showAudioIndicator,
+  showWatchProgress = true,
   closeButtonBehavior,
   activeTabId,
   realMemoryMb,
   pageImageUrl,
   cachedTitle,
   videoMeta,
+  watchProgress,
   windowLabel,
   isPlayingOverride,
   searchQuery = "",
@@ -168,6 +173,16 @@ export const TabItem = memo(function TabItem({
   const metaParts: string[] = []
   if (videoMeta?.viewCount) metaParts.push(`${videoMeta.viewCount} views`)
   if (videoMeta?.publishedText) metaParts.push(videoMeta.publishedText)
+  const isWatched = Boolean(
+    showWatchProgress &&
+      watchProgress &&
+      watchProgress.percent >= WATCHED_THRESHOLD_PERCENT
+  )
+  const progressPct =
+    showWatchProgress && watchProgress && watchProgress.percent >= 2
+      ? Math.min(100, isWatched ? 100 : watchProgress.percent)
+      : 0
+  if (isWatched) metaParts.push("Watched")
   const metaLine = metaParts.join(" · ")
   const compactRamChip = isAsleep
     ? "0 MB"
@@ -175,24 +190,30 @@ export const TabItem = memo(function TabItem({
       ? `${realMemoryMb} MB`
       : "~240 MB"
 
-  const renderActionButtons = (alwaysVisible = false) => (
-    <div className="flex items-center gap-0.5 shrink-0">
+  const renderActionButtons = (overlay = false) => (
+    <div
+      className={cn(
+        "flex items-center gap-0.5 shrink-0",
+        overlay &&
+          "absolute top-1.5 right-1.5 z-10 rounded-md bg-popover/95 backdrop-blur-sm border border-border/70 shadow-sm p-0.5 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto transition-opacity motion-reduce:transition-none"
+      )}>
       {!isAsleep && videoId && (
         <button
           type="button"
           onClick={(e) => togglePlayPauseTab(tab.id!, e)}
           aria-label={isVideoPlaying ? "Pause video" : "Play video"}
           className={cn(
-            "p-1 rounded-md hover:bg-background/60 text-foreground transition-all motion-reduce:transition-none focus-visible:opacity-100 focus-visible:pointer-events-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            isVideoPlaying || alwaysVisible
-              ? "opacity-90"
-              : "opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto"
+            "p-1 rounded hover:bg-surface-active text-foreground transition-all motion-reduce:transition-none focus-visible:opacity-100 focus-visible:pointer-events-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            !overlay &&
+              (isVideoPlaying
+                ? "opacity-90"
+                : "opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto")
           )}
           title={isVideoPlaying ? "Pause" : "Play"}>
           {isVideoPlaying ? (
-            <Pause size={12.5} strokeWidth={1.85} aria-hidden="true" />
+            <Pause size={12.5} strokeWidth={1.9} aria-hidden="true" />
           ) : (
-            <Play size={12.5} strokeWidth={1.85} aria-hidden="true" />
+            <Play size={12.5} strokeWidth={1.9} aria-hidden="true" />
           )}
         </button>
       )}
@@ -203,21 +224,21 @@ export const TabItem = memo(function TabItem({
           onClick={(e) => toggleMuteTab(tab.id!, e)}
           aria-label={isMuted ? "Unmute tab" : "Mute tab"}
           aria-pressed={isMuted}
-          className="p-1 rounded-md hover:bg-background/60 transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="p-1 rounded hover:bg-surface-active transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           title={
             isMuted ? "Muted — Click to unmute" : "Playing — Click to mute"
           }>
           {isMuted ? (
             <VolumeX
-              size={13}
-              strokeWidth={1.75}
+              size={12.5}
+              strokeWidth={1.85}
               aria-hidden="true"
               className="text-rose-400"
             />
           ) : (
             <Volume2
-              size={13}
-              strokeWidth={1.75}
+              size={12.5}
+              strokeWidth={1.85}
               aria-hidden="true"
               className="text-foreground"
             />
@@ -230,10 +251,9 @@ export const TabItem = memo(function TabItem({
         onClick={handleSingleButtonClick}
         aria-label={shouldUnloadFirst ? "Unload tab" : "Close tab"}
         className={cn(
-          "p-1 rounded-md transition-opacity motion-reduce:transition-none hover:bg-background/60 focus-visible:opacity-100 focus-visible:pointer-events-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-          alwaysVisible
-            ? "opacity-75 hover:opacity-100"
-            : "opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto",
+          "p-1 rounded transition-opacity motion-reduce:transition-none hover:bg-surface-active focus-visible:opacity-100 focus-visible:pointer-events-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          !overlay &&
+            "opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto",
           shouldUnloadFirst
             ? "text-foreground"
             : "text-muted-foreground hover:text-foreground"
@@ -242,9 +262,9 @@ export const TabItem = memo(function TabItem({
           shouldUnloadFirst ? "Sleep tab (click again to close)" : "Close tab"
         }>
         {shouldUnloadFirst ? (
-          <Moon size={12.5} strokeWidth={1.75} aria-hidden="true" />
+          <Moon size={12.5} strokeWidth={1.8} aria-hidden="true" />
         ) : (
-          <X size={13} strokeWidth={1.75} aria-hidden="true" />
+          <X size={12.5} strokeWidth={1.85} aria-hidden="true" />
         )}
       </button>
     </div>
@@ -252,12 +272,12 @@ export const TabItem = memo(function TabItem({
 
   const renderThumbnail = () => {
     const dimClass = isAsleep
-      ? "grayscale opacity-60 group-hover:opacity-90"
+      ? "opacity-55 group-hover:opacity-95"
       : "opacity-100"
 
     if (pageType === "video") {
       return (
-        <div className="relative w-[100px] h-[56px] rounded-md overflow-hidden shrink-0 bg-card border border-border/80 flex items-center justify-center">
+        <div className="relative w-[96px] h-[54px] rounded-[7px] overflow-hidden shrink-0 bg-secondary/70 ring-1 ring-inset ring-black/10 dark:ring-white/10 flex items-center justify-center">
           {showVideoThumb ? (
             <img
               src={getThumbnailUrl(videoId)}
@@ -266,13 +286,13 @@ export const TabItem = memo(function TabItem({
               decoding="async"
               onError={() => setThumbFailed(true)}
               className={cn(
-                "w-full h-full object-cover transition-opacity motion-reduce:transition-none",
+                "w-full h-full object-cover transition-opacity duration-150 motion-reduce:transition-none",
                 dimClass
               )}
             />
           ) : (
             <Play
-              size={16}
+              size={15}
               strokeWidth={1.75}
               aria-hidden="true"
               className="text-muted-foreground"
@@ -282,16 +302,29 @@ export const TabItem = memo(function TabItem({
             <span
               aria-hidden="true"
               title="Playlist"
-              className="pointer-events-none absolute top-1 left-1 rounded-[3px] bg-black/80 p-[2px] text-white flex items-center justify-center">
-              <ListVideo size={10} strokeWidth={2.2} />
+              className="pointer-events-none absolute top-1 left-1 rounded-[3px] bg-black/75 p-[2px] text-white flex items-center justify-center">
+              <ListVideo size={9.5} strokeWidth={2.2} />
             </span>
           )}
           {videoMeta?.duration && (
             <span
               aria-hidden="true"
-              className="pointer-events-none absolute bottom-1 right-1 rounded-[3px] bg-black/85 px-1 py-[1px] text-[9.5px] font-semibold leading-none text-white tabular-nums">
+              className={cn(
+                "pointer-events-none absolute right-1 rounded-[3px] bg-black/80 px-1 py-[1px] text-[9.5px] font-semibold leading-[1.15] text-white tabular-nums tracking-[0.01em]",
+                progressPct > 0 ? "bottom-[5px]" : "bottom-1"
+              )}>
               {videoMeta.duration}
             </span>
+          )}
+          {progressPct > 0 && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-[2.5px] bg-black/45">
+              <div
+                style={{ width: `${progressPct}%` }}
+                className="h-full bg-brand rounded-r-full transition-[width] duration-200"
+              />
+            </div>
           )}
         </div>
       )
@@ -299,8 +332,8 @@ export const TabItem = memo(function TabItem({
 
     if (pageType === "channel") {
       return (
-        <div className="relative w-[100px] h-[56px] shrink-0 rounded-md bg-card/60 border border-border/60 flex items-center justify-center">
-          <div className="w-10 h-10 rounded-full overflow-hidden bg-card border border-border flex items-center justify-center">
+        <div className="relative w-[96px] h-[54px] shrink-0 rounded-[7px] bg-secondary/50 ring-1 ring-inset ring-black/10 dark:ring-white/10 flex items-center justify-center">
+          <div className="w-10 h-10 rounded-full overflow-hidden bg-card ring-1 ring-border flex items-center justify-center">
             {pageImageUrl && !pageImgFailed ? (
               <img
                 src={pageImageUrl}
@@ -329,7 +362,7 @@ export const TabItem = memo(function TabItem({
 
     if (pageType === "playlist") {
       return (
-        <div className="relative w-[100px] h-[56px] rounded-md overflow-hidden shrink-0 bg-card border border-border/80 flex items-center justify-center">
+        <div className="relative w-[96px] h-[54px] rounded-[7px] overflow-hidden shrink-0 bg-secondary/70 ring-1 ring-inset ring-black/10 dark:ring-white/10 flex items-center justify-center">
           {pageImageUrl && !pageImgFailed ? (
             <>
               <img
@@ -347,8 +380,8 @@ export const TabItem = memo(function TabItem({
               <span
                 aria-hidden="true"
                 title="Playlist"
-                className="pointer-events-none absolute bottom-1 right-1 rounded-[3px] bg-black/80 px-1 py-[2px] text-white flex items-center gap-0.5 text-[9.5px] font-medium">
-                <ListVideo size={10} strokeWidth={2.2} />
+                className="pointer-events-none absolute bottom-1 right-1 rounded-[3px] bg-black/80 px-1 py-[1px] text-white flex items-center gap-0.5 text-[9.5px] font-medium">
+                <ListVideo size={9.5} strokeWidth={2.2} />
                 <span>List</span>
               </span>
             </>
@@ -373,9 +406,9 @@ export const TabItem = memo(function TabItem({
     const PageIcon = iconMap[pageType]
     if (PageIcon) {
       return (
-        <div className="w-[100px] h-[56px] rounded-md shrink-0 bg-card border border-border/80 flex items-center justify-center">
+        <div className="w-[96px] h-[54px] rounded-[7px] shrink-0 bg-secondary/60 ring-1 ring-inset ring-black/10 dark:ring-white/10 flex items-center justify-center">
           <PageIcon
-            size={18}
+            size={17}
             strokeWidth={1.75}
             aria-hidden="true"
             className="text-muted-foreground"
@@ -387,10 +420,10 @@ export const TabItem = memo(function TabItem({
     return (
       <div
         className={cn(
-          "relative w-[100px] h-[56px] rounded-md overflow-hidden shrink-0 bg-[#ff0000] flex items-center justify-center transition-opacity motion-reduce:transition-none",
+          "relative w-[96px] h-[54px] rounded-[7px] overflow-hidden shrink-0 bg-[#ff0000] flex items-center justify-center transition-opacity motion-reduce:transition-none",
           dimClass
         )}>
-        <YouTubeIcon size={26} />
+        <YouTubeIcon size={24} />
       </div>
     )
   }
@@ -442,30 +475,35 @@ export const TabItem = memo(function TabItem({
           onContextMenu(e, tab)
         }}
         className={cn(
-          "group relative rounded-xl transition-colors motion-reduce:transition-none cursor-pointer select-none min-w-0 overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          "group relative rounded-lg transition-colors motion-reduce:transition-none cursor-pointer select-none min-w-0 overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           tabViewMode === "detailed"
-            ? "flex flex-col gap-1.5 p-2 border"
-            : "flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg",
+            ? "flex items-start gap-2.5 px-1.5 py-1.5"
+            : "flex items-center justify-between gap-2 px-2 py-1.5",
           isBeingDragged
             ? "opacity-0"
-            : tabViewMode === "detailed"
-              ? isActive
-                ? "bg-surface-active border-foreground/20 text-foreground"
-                : "bg-card/60 border-border/60 hover:bg-surface-hover"
-              : isActive
-                ? "bg-surface-active text-foreground"
-                : "hover:bg-surface-hover"
+            : isActive
+              ? "bg-surface-active text-foreground"
+              : "hover:bg-surface-hover"
         )}>
         {tabViewMode === "detailed" ? (
           <>
-            <div className="flex items-start gap-2.5 min-w-0">
-              {renderThumbnail()}
-              <div className="min-w-0 flex-1 flex flex-col gap-0.5">
+            {isActive && (
+              <span
+                aria-hidden="true"
+                style={{ backgroundColor: groupColorHex }}
+                className="pointer-events-none absolute left-0 top-1.5 bottom-1.5 w-[2.5px] rounded-r-full"
+              />
+            )}
+
+            {renderThumbnail()}
+
+            <div className="min-w-0 flex-1 flex flex-col justify-between min-h-[54px] py-[1px]">
+              <div className="min-w-0">
                 <span
                   className={cn(
-                    "block text-[12px] leading-[1.3] line-clamp-2 transition-colors motion-reduce:transition-none",
+                    "block text-[12.5px] leading-[1.28] tracking-[-0.008em] line-clamp-2 transition-colors motion-reduce:transition-none",
                     isAsleep
-                      ? "text-muted-foreground group-hover:text-foreground"
+                      ? "text-foreground/70 group-hover:text-foreground font-normal"
                       : isActive
                         ? "text-foreground font-semibold"
                         : "text-foreground/95 font-medium"
@@ -474,56 +512,63 @@ export const TabItem = memo(function TabItem({
                   <HighlightText text={displayTitle} query={searchQuery} />
                 </span>
                 {videoMeta?.channelName && (
-                  <span className="block text-[10.5px] font-medium text-muted-foreground truncate">
+                  <span className="block text-[11px] font-normal text-muted-foreground leading-[1.25] truncate mt-[2px]">
                     <HighlightText
                       text={videoMeta.channelName}
                       query={searchQuery}
                     />
                   </span>
                 )}
-                {metaLine && (
-                  <span className="block text-[10px] text-muted-foreground/85 tabular-nums truncate">
-                    {metaLine}
-                  </span>
-                )}
               </div>
-            </div>
 
-            {/* Tab metadata chips + quick actions row */}
-            <div className="flex items-center justify-between gap-1.5 pt-0.5 min-w-0">
-              <div className="flex items-center gap-1 min-w-0 flex-wrap">
-                <span
-                  className={cn(
-                    "inline-flex items-center gap-1 px-1.5 py-[1px] rounded-full text-[9.5px] font-medium tabular-nums border",
-                    isAsleep
-                      ? "bg-background/60 border-border/60 text-muted-foreground"
-                      : "bg-emerald-500/10 border-emerald-500/30 text-emerald-500"
+              <div className="flex items-center justify-between gap-2 mt-[2px] min-w-0">
+                <span className="text-[10.5px] text-muted-foreground/80 leading-tight tabular-nums truncate">
+                  {metaLine || (isAsleep ? "Asleep" : compactRamChip)}
+                </span>
+
+                <div className="flex items-center gap-1 shrink-0 text-muted-foreground/80">
+                  {showAudioIndicator && isMuted && (
+                    <VolumeX
+                      size={11}
+                      strokeWidth={2}
+                      aria-hidden="true"
+                      className="text-rose-400"
+                    />
                   )}
-                  title={memoryText}>
+                  {showAudioIndicator && tab.audible && !isMuted && (
+                    <Volume2
+                      size={11}
+                      strokeWidth={2}
+                      aria-hidden="true"
+                      className="text-foreground"
+                    />
+                  )}
+                  {windowLabel && (
+                    <span className="text-[9.5px] font-semibold tabular-nums opacity-75">
+                      {windowLabel}
+                    </span>
+                  )}
                   {isAsleep ? (
-                    <Moon size={8.5} strokeWidth={2} aria-hidden="true" />
+                    <Moon
+                      size={10}
+                      strokeWidth={1.85}
+                      aria-hidden="true"
+                      className="opacity-65"
+                    />
                   ) : (
                     <span
                       aria-hidden="true"
-                      className="w-1.5 h-1.5 rounded-full bg-emerald-500"
-                    />
+                      title={memoryText}
+                      className="inline-flex items-center gap-1 text-[9.5px] font-mono tabular-nums opacity-80">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                      {realMemoryMb ? `${realMemoryMb}M` : ""}
+                    </span>
                   )}
-                  <span>{isAsleep ? "Asleep" : "Active"}</span>
-                </span>
-
-                <span className="inline-flex items-center px-1.5 py-[1px] rounded-full text-[9.5px] font-mono tabular-nums bg-background/60 border border-border/50 text-muted-foreground">
-                  {compactRamChip}
-                </span>
-
-                {windowLabel && (
-                  <span className="inline-flex items-center px-1.5 py-[1px] rounded-full text-[9.5px] font-semibold tabular-nums bg-background/60 border border-border/50 text-muted-foreground">
-                    {windowLabel}
-                  </span>
-                )}
+                </div>
               </div>
-
-              {renderActionButtons(true)}
             </div>
+
+            {renderActionButtons(true)}
           </>
         ) : (
           <>

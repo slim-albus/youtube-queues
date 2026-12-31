@@ -1,5 +1,11 @@
 import { DislikeData, isValidVideoId } from "./lib/dislikes"
 import {
+  normalizeWatchProgress,
+  pruneWatchProgressMap,
+  WATCH_PROGRESS_CACHE_KEY,
+  WatchProgressEntry
+} from "./lib/watch-progress"
+import {
   extractPlaylistId,
   fetchPlaylistVideos,
   PlaylistData,
@@ -34,6 +40,42 @@ const pendingExternalCheck = new Map<number, number>()
 
 const DISCARD_FALLBACK_MS = 10_000
 const DISLIKE_CACHE_TTL_MS = 30 * 60_000
+
+// In-memory watch progress cache with debounced persistence to chrome.storage.local
+let watchProgressCache: Record<string, WatchProgressEntry> = {}
+let watchProgressLoaded = false
+let watchProgressPersistTimer: ReturnType<typeof setTimeout> | null = null
+
+async function ensureWatchProgressLoaded(): Promise<
+  Record<string, WatchProgressEntry>
+> {
+  if (watchProgressLoaded) return watchProgressCache
+  try {
+    const res = await chrome.storage.local.get({
+      [WATCH_PROGRESS_CACHE_KEY]: {}
+    })
+    const raw = res[WATCH_PROGRESS_CACHE_KEY]
+    watchProgressCache =
+      raw && typeof raw === "object"
+        ? (raw as Record<string, WatchProgressEntry>)
+        : {}
+  } catch {
+    watchProgressCache = {}
+  }
+  watchProgressLoaded = true
+  return watchProgressCache
+}
+
+function scheduleWatchProgressPersist(): void {
+  if (watchProgressPersistTimer) return
+  watchProgressPersistTimer = setTimeout(() => {
+    watchProgressPersistTimer = null
+    watchProgressCache = pruneWatchProgressMap(watchProgressCache)
+    chrome.storage.local
+      .set({ [WATCH_PROGRESS_CACHE_KEY]: watchProgressCache })
+      .catch(() => {})
+  }, 1_500)
+}
 const DISLIKE_CACHE_MAX = 500
 const dislikeCache = new Map<string, DislikeData>()
 const dislikeInFlight = new Map<string, Promise<DislikeData | null>>()
@@ -1265,6 +1307,75 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         sendResponse({ success: true, tabId: newTab.id })
       } catch {
         sendResponse({ success: false })
+      }
+    })()
+    return true
+  }
+
+  // Save or retrieve watch playback progress
+  if (
+    request.action === "saveWatchProgress" &&
+    typeof request.videoId === "string"
+  ) {
+    ;(async () => {
+      if (!isValidVideoId(request.videoId)) return
+      const entry = normalizeWatchProgress(
+        Number(request.currentTime),
+        Number(request.duration)
+      )
+      if (!entry) return
+      const cache = await ensureWatchProgressLoaded()
+      cache[request.videoId] = entry
+      scheduleWatchProgressPersist()
+    })()
+    return false
+  }
+
+  if (
+    request.action === "getWatchProgress" &&
+    typeof request.videoId === "string"
+  ) {
+    ;(async () => {
+      const cache = await ensureWatchProgressLoaded()
+      sendResponse({ entry: cache[request.videoId] ?? null })
+    })()
+    return true
+  }
+
+  // Auto-advance to the next video in the same queue when the active video ends
+  if (request.action === "advanceQueue" && sender.tab?.id) {
+    ;(async () => {
+      try {
+        const settings = await getCachedSettings()
+        if (!settings.autoAdvanceQueue) {
+          sendResponse({ advanced: false })
+          return
+        }
+        const noneGroupId = chrome.tabGroups.TAB_GROUP_ID_NONE
+        const groupId = sender.tab!.groupId
+        if (groupId === undefined || groupId === noneGroupId) {
+          sendResponse({ advanced: false })
+          return
+        }
+        const groupTabs = (await chrome.tabs.query({ groupId })).sort(
+          (a, b) => a.index - b.index
+        )
+        const currentIdx = groupTabs.findIndex((t) => t.id === sender.tab!.id)
+        const nextTab = currentIdx >= 0 ? groupTabs[currentIdx + 1] : undefined
+        if (!nextTab?.id) {
+          sendResponse({ advanced: false })
+          return
+        }
+        await chrome.tabs.update(nextTab.id, { active: true }).catch(() => {})
+        await enforceGroupCollapsed(groupId, true)
+        if (settings.autoUnload && sender.tab!.id !== nextTab.id) {
+          clearPendingDiscard(sender.tab!.id!)
+          chrome.tabs.discard(sender.tab!.id!).catch(() => {})
+          removeTabFromLru(sender.tab!.id!)
+        }
+        sendResponse({ advanced: true, tabId: nextTab.id })
+      } catch {
+        sendResponse({ advanced: false })
       }
     })()
     return true

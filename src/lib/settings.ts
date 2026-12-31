@@ -18,6 +18,13 @@ export interface AppSettings {
   queueChannelUploadVideos: boolean
   queuePlaylistSidebarVideos: boolean
   pauseOtherVideos: boolean
+  enableResumePlayback: boolean
+  autoAdvanceQueue: boolean
+
+  // Quick Actions & Safety
+  enableUndoToast: boolean
+  enableGroupStraysButton: boolean
+  enableDeduplicateButton: boolean
 
   // Memory Management
   maxActiveTabs: number
@@ -28,6 +35,7 @@ export interface AppSettings {
   theme: ThemeMode
   tabViewMode: TabViewMode
   showAudioIndicator: boolean
+  showWatchProgress: boolean
   stickyQueueHeaders: boolean
   showScrollHelperButtons: boolean
   showQueueColorTint: boolean
@@ -53,6 +61,12 @@ export const defaultSettings: AppSettings = {
   queueChannelUploadVideos: true,
   queuePlaylistSidebarVideos: false,
   pauseOtherVideos: false,
+  enableResumePlayback: true,
+  autoAdvanceQueue: false,
+
+  enableUndoToast: true,
+  enableGroupStraysButton: true,
+  enableDeduplicateButton: true,
 
   maxActiveTabs: 5,
   autoUnload: true,
@@ -61,6 +75,7 @@ export const defaultSettings: AppSettings = {
   theme: "youtube_dark",
   tabViewMode: "detailed",
   showAudioIndicator: true,
+  showWatchProgress: true,
   stickyQueueHeaders: true,
   showScrollHelperButtons: true,
   showQueueColorTint: true,

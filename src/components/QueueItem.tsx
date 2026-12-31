@@ -18,6 +18,7 @@ import { CloseButtonBehavior, TabViewMode } from "../lib/settings"
 import { Queue, Tab, TabGroup, WindowSummary } from "../lib/types"
 import { cn, extractVideoId, getGroupPalette } from "../lib/utils"
 import { VideoMetadata } from "../lib/video-metadata"
+import { WatchProgressEntry } from "../lib/watch-progress"
 import { HighlightText } from "./HighlightText"
 import { TabItem } from "./TabItem"
 
@@ -52,6 +53,7 @@ interface QueueItemProps {
   isCollapsed: boolean
   stickyHeaders: boolean
   showAudioIndicator: boolean
+  showWatchProgress: boolean
   showQueueColorTint: boolean
   tabViewMode: TabViewMode
   searchQuery?: string
@@ -60,6 +62,7 @@ interface QueueItemProps {
   pageImageMap: Record<number, string>
   videoTitleMap: Record<string, string>
   videoMetaMap: Record<string, VideoMetadata>
+  watchProgressMap: Record<string, WatchProgressEntry>
   playbackStateMap: Record<number, boolean>
   fetchTabMemory: (tabId: number) => void
   fetchVideoMeta: (tab: Tab) => void
@@ -113,6 +116,7 @@ export const QueueItem = memo(function QueueItem({
   isCollapsed,
   stickyHeaders,
   showAudioIndicator,
+  showWatchProgress,
   showQueueColorTint,
   tabViewMode,
   searchQuery = "",
@@ -121,6 +125,7 @@ export const QueueItem = memo(function QueueItem({
   pageImageMap,
   videoTitleMap,
   videoMetaMap,
+  watchProgressMap,
   playbackStateMap,
   fetchTabMemory,
   fetchVideoMeta,
@@ -437,11 +442,15 @@ export const QueueItem = memo(function QueueItem({
                       groupColorHex={palette.line}
                       tabViewMode={tabViewMode}
                       showAudioIndicator={showAudioIndicator}
+                      showWatchProgress={showWatchProgress}
                       closeButtonBehavior={closeButtonBehavior}
                       realMemoryMb={tabMemoryMap[tab.id!]}
                       pageImageUrl={pageImageMap[tab.id!]}
                       cachedTitle={videoId ? videoTitleMap[videoId] : undefined}
                       videoMeta={videoId ? videoMetaMap[videoId] : undefined}
+                      watchProgress={
+                        videoId ? watchProgressMap[videoId] : undefined
+                      }
                       windowLabel={
                         showWindowBadge ? `W${queueWindow.index}` : undefined
                       }
