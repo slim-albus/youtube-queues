@@ -49,15 +49,55 @@ export function getGroupPalette(
   return (color && map[color]) || map.grey
 }
 
+/**
+ * Returns true if the URL is a YouTube outbound redirect link (youtube.com/redirect).
+ */
+export function isYoutubeRedirectUrl(url?: string): boolean {
+  if (!url) return false
+  try {
+    const parsed = new URL(url)
+    const isYtHost =
+      parsed.hostname === "youtube.com" ||
+      parsed.hostname.endsWith(".youtube.com")
+    return isYtHost && parsed.pathname === "/redirect"
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Extracts the validated http(s) destination URL from a YouTube redirect link's `q` param.
+ */
+export function extractYoutubeRedirectTarget(url?: string): string | null {
+  if (!isYoutubeRedirectUrl(url) || !url) return null
+  try {
+    const parsed = new URL(url)
+    const target = parsed.searchParams.get("q")
+    if (!target) return null
+    const targetUrl = new URL(target)
+    if (targetUrl.protocol !== "http:" && targetUrl.protocol !== "https:") {
+      return null
+    }
+    return targetUrl.href
+  } catch {
+    return null
+  }
+}
+
 export function isYoutubeUrl(url?: string): boolean {
   if (!url) return false
   try {
     const parsed = new URL(url)
-    return (
+    const isYtHost =
       parsed.hostname === "youtube.com" ||
       parsed.hostname.endsWith(".youtube.com") ||
       parsed.hostname === "youtu.be"
-    )
+    if (!isYtHost) return false
+    // Outbound redirect links (/redirect) are not YouTube destination pages
+    if (parsed.hostname !== "youtu.be" && parsed.pathname === "/redirect") {
+      return false
+    }
+    return true
   } catch {
     return false
   }

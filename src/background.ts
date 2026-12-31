@@ -5,7 +5,12 @@ import {
   VIDEO_TITLE_CACHE_KEY
 } from "./lib/playlist"
 import { AppSettings, defaultSettings } from "./lib/settings"
-import { extractVideoId, isYoutubeUrl } from "./lib/utils"
+import {
+  extractVideoId,
+  extractYoutubeRedirectTarget,
+  isYoutubeRedirectUrl,
+  isYoutubeUrl
+} from "./lib/utils"
 
 let lruTabs: number[] = []
 let cachedSettings: AppSettings = { ...defaultSettings }
@@ -37,14 +42,110 @@ async function getCachedSettings(): Promise<AppSettings> {
   return cachedSettings
 }
 
+// Loop guards for enforcing keepBrowserGroupsCollapsed
+const collapsingGroups = new Set<number>()
+const groupCollapseAttempts = new Map<
+  number,
+  { count: number; windowStart: number }
+>()
+const COLLAPSE_WINDOW_MS = 1_000
+const COLLAPSE_MAX_ATTEMPTS = 3
+
+async function isYoutubeQueueGroup(groupId: number): Promise<boolean> {
+  try {
+    const groupTabs = await chrome.tabs.query({ groupId })
+    return groupTabs.some((t) => isYoutubeUrl(t.url || t.pendingUrl))
+  } catch {
+    return false
+  }
+}
+
+async function enforceGroupCollapsed(
+  groupId: number | undefined,
+  knownYoutubeGroup = false
+): Promise<void> {
+  if (
+    groupId === undefined ||
+    groupId === chrome.tabGroups.TAB_GROUP_ID_NONE ||
+    groupId < 0
+  ) {
+    return
+  }
+
+  const settings = await getCachedSettings()
+  if (!settings.keepBrowserGroupsCollapsed) return
+  if (collapsingGroups.has(groupId)) return
+
+  collapsingGroups.add(groupId)
+  try {
+    if (!knownYoutubeGroup && !(await isYoutubeQueueGroup(groupId))) return
+    const group = await chrome.tabGroups.get(groupId)
+    if (group.collapsed) return
+
+    const now = Date.now()
+    const history = groupCollapseAttempts.get(groupId)
+    if (history && now - history.windowStart < COLLAPSE_WINDOW_MS) {
+      if (history.count >= COLLAPSE_MAX_ATTEMPTS) return
+      history.count++
+    } else {
+      groupCollapseAttempts.set(groupId, { count: 1, windowStart: now })
+    }
+
+    await chrome.tabGroups.update(groupId, { collapsed: true })
+  } catch {
+    // Group may be closed or non-editable (e.g. saved group restriction)
+  } finally {
+    collapsingGroups.delete(groupId)
+  }
+}
+
+async function collapseAllYoutubeGroups(): Promise<void> {
+  const settings = await getCachedSettings()
+  if (!settings.keepBrowserGroupsCollapsed) return
+  try {
+    const [groups, ytTabs] = await Promise.all([
+      chrome.tabGroups.query({}),
+      chrome.tabs.query({ url: "*://*.youtube.com/*" })
+    ])
+    const noneGroupId = chrome.tabGroups?.TAB_GROUP_ID_NONE ?? -1
+    const ytGroupIds = new Set<number>()
+    for (const tab of ytTabs) {
+      if (
+        tab.groupId !== noneGroupId &&
+        isYoutubeUrl(tab.url || tab.pendingUrl)
+      ) {
+        ytGroupIds.add(tab.groupId)
+      }
+    }
+    await Promise.all(
+      groups
+        .filter((g) => ytGroupIds.has(g.id) && !g.collapsed)
+        .map((g) => enforceGroupCollapsed(g.id, true))
+    )
+  } catch {
+    // Ignore transient Chrome API errors
+  }
+}
+
 chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName !== "sync") return
+  const prevKeepCollapsed = cachedSettings.keepBrowserGroupsCollapsed
   const next = { ...cachedSettings }
   for (const [key, change] of Object.entries(changes)) {
     ;(next as Record<string, unknown>)[key] = change.newValue
   }
   cachedSettings = next
   settingsLoaded = true
+  if (next.keepBrowserGroupsCollapsed && !prevKeepCollapsed) {
+    void collapseAllYoutubeGroups()
+  }
+})
+
+// Enforce collapse on service worker wake if enabled
+void getCachedSettings().then((s) => {
+  if (s.keepBrowserGroupsCollapsed) {
+    void collapseAllYoutubeGroups()
+  }
 })
 
 function indexTabVideo(tabId: number, url?: string): void {
@@ -186,6 +287,7 @@ async function focusExistingTab(tab: chrome.tabs.Tab): Promise<void> {
     await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {})
   }
   await chrome.tabs.update(tab.id, { active: true }).catch(() => {})
+  await enforceGroupCollapsed(tab.groupId)
 }
 
 // Helper to remove tab from LRU
@@ -255,8 +357,14 @@ chrome.tabs.onActivated.addListener(async (activeInfo) => {
   clearPendingDiscard(activeInfo.tabId)
   try {
     const tab = await chrome.tabs.get(activeInfo.tabId)
-    if (tab.url?.includes("youtube.com")) {
+    if (isYoutubeUrl(tab.url || tab.pendingUrl)) {
       markTabAsUsed(activeInfo.tabId)
+    }
+    if (
+      tab.groupId !== undefined &&
+      tab.groupId !== chrome.tabGroups.TAB_GROUP_ID_NONE
+    ) {
+      void enforceGroupCollapsed(tab.groupId)
     }
     scheduleManageRam()
   } catch {
@@ -283,6 +391,7 @@ async function ungroupExternalTab(
     if (lastIndex >= 0) {
       await chrome.tabs.move(tabId, { index: lastIndex }).catch(() => {})
     }
+    await enforceGroupCollapsed(groupId)
   } catch {
     // Tab or group may already be closed
   }
@@ -296,9 +405,13 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
     if (openerGroupId !== undefined && isHttpUrl(changeInfo.url)) {
       pendingExternalCheck.delete(tabId)
       const settings = await getCachedSettings()
+      const redirectTarget = isYoutubeRedirectUrl(changeInfo.url)
+        ? extractYoutubeRedirectTarget(changeInfo.url)
+        : null
+      const effectiveUrl = redirectTarget || changeInfo.url
       if (
         settings.openExternalLinksOutsideGroup &&
-        !isYoutubeUrl(changeInfo.url) &&
+        !isYoutubeUrl(effectiveUrl) &&
         tab.groupId === openerGroupId
       ) {
         await ungroupExternalTab(tabId, openerGroupId)
@@ -338,7 +451,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
   }
 
   const tabUrl = tab.url || tab.pendingUrl
-  if (tabUrl?.includes("youtube.com")) {
+  if (isYoutubeUrl(tabUrl)) {
     const settings = await getCachedSettings()
 
     // Discard background tab as soon as we receive a real title
@@ -382,11 +495,14 @@ chrome.tabs.onCreated.addListener(async (tab) => {
 
   const url = tab.url || tab.pendingUrl
   const settings = await getCachedSettings()
-  const isYt = isYoutubeUrl(url)
+  const isRedirect = isYoutubeRedirectUrl(url)
+  const redirectTarget = isRedirect ? extractYoutubeRedirectTarget(url) : null
+  const effectiveUrl = redirectTarget || url
+  const isYt = isYoutubeUrl(effectiveUrl)
 
-  if (url && isYt) {
+  if (effectiveUrl && isYt) {
     // Duplicate check (skip if message handler is currently creating this videoId or intentional dup)
-    const videoId = extractVideoId(url)
+    const videoId = extractVideoId(effectiveUrl)
     if (
       videoId &&
       settings.duplicateCheckBehavior === "focus_existing" &&
@@ -401,7 +517,7 @@ chrome.tabs.onCreated.addListener(async (tab) => {
       }
     }
 
-    indexTabVideo(tab.id, url)
+    indexTabVideo(tab.id, effectiveUrl)
 
     // Schedule background tab for instant discard (+ 10s fallback)
     if (!tab.active && settings.autoUnload) {
@@ -409,30 +525,31 @@ chrome.tabs.onCreated.addListener(async (tab) => {
     }
   }
 
+  let handledRedirect = false
   if (tab.openerTabId) {
     try {
       const opener = await chrome.tabs.get(tab.openerTabId)
       const noneGroupId = chrome.tabGroups.TAB_GROUP_ID_NONE
       const openerIsGroupedYt =
-        isYoutubeUrl(opener.url) &&
-        opener.groupId !== noneGroupId
+        isYoutubeUrl(opener.url) && opener.groupId !== noneGroupId
 
       if (openerIsGroupedYt) {
         if (url && isHttpUrl(url)) {
           if (isYt) {
             // Keep YouTube links inside the queue group
             await chrome.tabs.group({ groupId: opener.groupId, tabIds: tab.id })
-            if (settings.keepBrowserGroupsCollapsed) {
-              chrome.tabGroups
-                .update(opener.groupId, { collapsed: true })
+            await enforceGroupCollapsed(opener.groupId, true)
+          } else if (settings.openExternalLinksOutsideGroup) {
+            // Non-YouTube link or outbound redirect opened from a grouped YouTube tab
+            if (tab.groupId === opener.groupId) {
+              await ungroupExternalTab(tab.id, opener.groupId)
+            }
+            if (isRedirect && redirectTarget) {
+              handledRedirect = true
+              await chrome.tabs
+                .update(tab.id, { url: redirectTarget })
                 .catch(() => {})
             }
-          } else if (
-            settings.openExternalLinksOutsideGroup &&
-            tab.groupId === opener.groupId
-          ) {
-            // Non-YouTube link opened from a grouped YouTube tab: pull it outside the group
-            await ungroupExternalTab(tab.id, opener.groupId)
           }
         } else {
           // URL not populated yet (e.g. blank tab transitioning to external link)
@@ -442,6 +559,17 @@ chrome.tabs.onCreated.addListener(async (tab) => {
     } catch {
       // Opener might be closed
     }
+  }
+
+  // Open YouTube redirect links directly at their target URL even outside a group
+  if (
+    !handledRedirect &&
+    isRedirect &&
+    !isYt &&
+    redirectTarget &&
+    settings.openExternalLinksOutsideGroup
+  ) {
+    await chrome.tabs.update(tab.id, { url: redirectTarget }).catch(() => {})
   }
 })
 
@@ -565,9 +693,23 @@ async function refreshContextMenus(force = false): Promise<void> {
 }
 
 if (chrome.tabGroups) {
-  chrome.tabGroups.onUpdated?.addListener(() => scheduleContextMenuRefresh())
-  chrome.tabGroups.onCreated?.addListener(() => scheduleContextMenuRefresh())
-  chrome.tabGroups.onRemoved?.addListener(() => scheduleContextMenuRefresh())
+  chrome.tabGroups.onUpdated?.addListener((group) => {
+    scheduleContextMenuRefresh()
+    if (!group.collapsed) {
+      void enforceGroupCollapsed(group.id)
+    }
+  })
+  chrome.tabGroups.onCreated?.addListener((group) => {
+    scheduleContextMenuRefresh()
+    if (!group.collapsed) {
+      void enforceGroupCollapsed(group.id)
+    }
+  })
+  chrome.tabGroups.onRemoved?.addListener((group) => {
+    groupCollapseAttempts.delete(group.id)
+    collapsingGroups.delete(group.id)
+    scheduleContextMenuRefresh()
+  })
 }
 
 async function cacheVideoTitles(
@@ -960,12 +1102,77 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
               tabIds: newTab.id,
               groupId: sender.tab!.groupId
             })
+            await enforceGroupCollapsed(sender.tab!.groupId, true)
           }
         }
 
         sendResponse({ success: true, tabId: newTab.id })
       } finally {
         if (videoId) inFlightVideoIds.delete(videoId)
+      }
+    })()
+    return true
+  }
+
+  // Open an external (e.g. YouTube /redirect) link directly in a new tab
+  if (request.action === "openExternalTab" && request.url && sender.tab) {
+    ;(async () => {
+      try {
+        if (!isHttpUrl(request.url)) {
+          sendResponse({ success: false })
+          return
+        }
+        const settings = await getCachedSettings()
+        const noneGroupId = chrome.tabGroups.TAB_GROUP_ID_NONE
+        const senderGrouped =
+          sender.tab!.groupId !== undefined &&
+          sender.tab!.groupId !== noneGroupId
+
+        const createProps: chrome.tabs.CreateProperties = {
+          url: request.url,
+          active: Boolean(request.active),
+          windowId: sender.tab!.windowId
+        }
+
+        if (settings.openExternalLinksOutsideGroup && senderGrouped) {
+          // Place immediately after the queue group without openerTabId so Chrome
+          // neither groups the tab nor auto-expands a collapsed group.
+          const groupTabs = await chrome.tabs.query({
+            groupId: sender.tab!.groupId
+          })
+          const lastIndex = groupTabs.reduce(
+            (max, t) => Math.max(max, t.index),
+            -1
+          )
+          if (lastIndex >= 0) {
+            createProps.index = lastIndex + 1
+          }
+        } else {
+          createProps.index = sender.tab!.index + 1
+          createProps.openerTabId = sender.tab!.id
+        }
+
+        const newTab = await chrome.tabs.create(createProps)
+        if (newTab.id) {
+          managedCreations.add(newTab.id)
+          if (settings.openExternalLinksOutsideGroup) {
+            if (
+              newTab.groupId !== undefined &&
+              newTab.groupId !== noneGroupId
+            ) {
+              await chrome.tabs.ungroup(newTab.id).catch(() => {})
+            }
+          } else if (senderGrouped) {
+            await chrome.tabs
+              .group({ tabIds: newTab.id, groupId: sender.tab!.groupId })
+              .catch(() => {})
+            await enforceGroupCollapsed(sender.tab!.groupId, true)
+          }
+        }
+
+        sendResponse({ success: true, tabId: newTab.id })
+      } catch {
+        sendResponse({ success: false })
       }
     })()
     return true
@@ -1029,6 +1236,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 tabIds: newTab.id,
                 groupId: source.groupId
               })
+              await enforceGroupCollapsed(source.groupId, true)
             }
 
             if (!request.active) {
@@ -1078,6 +1286,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
               await chrome.tabs
                 .group({ tabIds: newTab.id, groupId: activeTab.groupId })
                 .catch(() => {})
+              await enforceGroupCollapsed(activeTab.groupId, true)
             }
           }
           sendResponse({ success: true, tabId: newTab.id })

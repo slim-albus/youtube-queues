@@ -323,6 +323,11 @@ function SidePanel() {
     }
     await chrome.windows.update(queue.group.windowId, { focused: true })
     await chrome.tabs.update(firstId, { active: true })
+    if (s.keepBrowserGroupsCollapsed) {
+      await chrome.tabGroups
+        .update(queue.group.id, { collapsed: true })
+        .catch(() => {})
+    }
   }, [])
 
   const sleepQueue = useCallback(
@@ -683,17 +688,19 @@ function SidePanel() {
   const handleGoToTab = useCallback(async (tab: Tab) => {
     if (!tab.id) return
     const s = settingsRef.current
-    if (
-      tab.groupId !== chrome.tabGroups.TAB_GROUP_ID_NONE &&
-      s.openBrowserGroupOnExpand &&
-      !s.keepBrowserGroupsCollapsed
-    ) {
+    const isGrouped = tab.groupId !== chrome.tabGroups.TAB_GROUP_ID_NONE
+    if (isGrouped && s.openBrowserGroupOnExpand && !s.keepBrowserGroupsCollapsed) {
       await chrome.tabGroups
         .update(tab.groupId, { collapsed: false })
         .catch(() => {})
     }
     await chrome.windows.update(tab.windowId, { focused: true })
     await chrome.tabs.update(tab.id, { active: true })
+    if (isGrouped && s.keepBrowserGroupsCollapsed) {
+      await chrome.tabGroups
+        .update(tab.groupId, { collapsed: true })
+        .catch(() => {})
+    }
   }, [])
 
   const handleKeyboardMove = useCallback(

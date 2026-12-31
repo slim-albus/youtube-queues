@@ -2,7 +2,12 @@ import type { PlasmoCSConfig } from "plasmo"
 
 import { extractPlaylistFromDocument } from "../lib/playlist"
 import { AppSettings, defaultSettings } from "../lib/settings"
-import { extractVideoId } from "../lib/utils"
+import {
+  extractVideoId,
+  extractYoutubeRedirectTarget,
+  isYoutubeRedirectUrl,
+  isYoutubeUrl
+} from "../lib/utils"
 
 export const config: PlasmoCSConfig = {
   matches: ["*://*.youtube.com/*"],
@@ -149,10 +154,9 @@ window.addEventListener("play", (e) => emitPlaybackState(e.target), true)
 window.addEventListener("pause", (e) => emitPlaybackState(e.target), true)
 window.addEventListener("ended", (e) => emitPlaybackState(e.target), true)
 
-interface ResolvedVideoLink {
-  url: URL
-  cleanUrl: URL
-}
+type ResolvedLink =
+  | { kind: "external"; url: string }
+  | { kind: "video"; url: URL; cleanUrl: URL }
 
 function findAnchorFromEvent(e: MouseEvent): {
   anchor: HTMLAnchorElement | null
@@ -187,7 +191,7 @@ function findAnchorFromEvent(e: MouseEvent): {
   return { anchor, isPlaylistPanelItem }
 }
 
-function resolveVideoLink(e: MouseEvent): ResolvedVideoLink | null {
+function resolveClickLink(e: MouseEvent): ResolvedLink | null {
   const { anchor, isPlaylistPanelItem } = findAnchorFromEvent(e)
   if (!anchor || !anchor.href) return null
 
@@ -196,6 +200,15 @@ function resolveVideoLink(e: MouseEvent): ResolvedVideoLink | null {
     url = new URL(anchor.href, window.location.origin)
   } catch {
     return null
+  }
+
+  if (isYoutubeRedirectUrl(url.href)) {
+    const target = extractYoutubeRedirectTarget(url.href)
+    if (!target || !isYoutubeUrl(target)) {
+      if (!cachedSettings.openExternalLinksOutsideGroup) return null
+      return { kind: "external", url: target ?? url.href }
+    }
+    url = new URL(target)
   }
 
   if (!url.hostname.includes("youtube.com") && url.hostname !== "youtu.be") {
@@ -242,12 +255,12 @@ function resolveVideoLink(e: MouseEvent): ResolvedVideoLink | null {
     if (index) cleanUrl.searchParams.set("index", index)
   }
 
-  return { url, cleanUrl }
+  return { kind: "video", url, cleanUrl }
 }
 
 function dispatchBehavior(
   behavior: "background" | "new_active" | "same_tab",
-  resolved: ResolvedVideoLink
+  resolved: Extract<ResolvedLink, { kind: "video" }>
 ): void {
   if (behavior === "same_tab") {
     window.location.href = resolved.url.href
@@ -271,8 +284,21 @@ window.addEventListener(
   (e) => {
     if (e.button !== 0) return
 
-    const resolved = resolveVideoLink(e)
+    const resolved = resolveClickLink(e)
     if (!resolved) return
+
+    if (resolved.kind === "external") {
+      if (e.shiftKey || e.altKey) return
+      e.preventDefault()
+      e.stopPropagation()
+      e.stopImmediatePropagation()
+      chrome.runtime.sendMessage({
+        action: "openExternalTab",
+        url: resolved.url,
+        active: !(e.ctrlKey || e.metaKey)
+      })
+      return
+    }
 
     e.preventDefault()
     e.stopPropagation()
@@ -293,10 +319,23 @@ window.addEventListener(
   "auxclick",
   (e) => {
     if (e.button !== 1) return
-    if (cachedSettings.middleClickBehavior === "default") return
 
-    const resolved = resolveVideoLink(e)
+    const resolved = resolveClickLink(e)
     if (!resolved) return
+
+    if (resolved.kind === "external") {
+      e.preventDefault()
+      e.stopPropagation()
+      e.stopImmediatePropagation()
+      chrome.runtime.sendMessage({
+        action: "openExternalTab",
+        url: resolved.url,
+        active: false
+      })
+      return
+    }
+
+    if (cachedSettings.middleClickBehavior === "default") return
 
     e.preventDefault()
     e.stopPropagation()
