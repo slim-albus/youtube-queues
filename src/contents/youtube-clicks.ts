@@ -362,21 +362,79 @@ window.addEventListener(
   true
 )
 
+let autoplayCheckDone = false
+
+function tryAutoplayVideo(video: HTMLVideoElement): void {
+  if (!video.paused || document.hidden) return
+  video.play().catch(() => {
+    // Browser autoplay policy may still block without direct page gesture
+  })
+}
+
+async function checkAutoplayIntent(): Promise<void> {
+  if (autoplayCheckDone) return
+  const videoId = getCachedCurrentVideoId()
+  if (!videoId) return
+  autoplayCheckDone = true
+
+  try {
+    const res = await chrome.runtime.sendMessage({
+      action: "consumeAutoplayIntent"
+    })
+    if (!res?.shouldAutoplay || document.hidden) return
+
+    const video = getMainVideo()
+    if (video) {
+      if (video.readyState >= 1) {
+        tryAutoplayVideo(video)
+      } else {
+        video.addEventListener("canplay", () => tryAutoplayVideo(video), {
+          once: true
+        })
+      }
+      return
+    }
+    if (!document.body) return
+    const obs = new MutationObserver(() => {
+      const v = getMainVideo()
+      if (v) {
+        obs.disconnect()
+        if (v.readyState >= 1) {
+          tryAutoplayVideo(v)
+        } else {
+          v.addEventListener("canplay", () => tryAutoplayVideo(v), {
+            once: true
+          })
+        }
+      }
+    })
+    obs.observe(document.body, { childList: true, subtree: true })
+    setTimeout(() => obs.disconnect(), 10_000)
+  } catch {
+    // Extension reloaded
+  }
+}
+
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) reportWatchProgress(true)
 })
 window.addEventListener("pagehide", () => reportWatchProgress(true))
 window.addEventListener("yt-navigate-finish", () => {
   void attemptResumePlayback()
+  void checkAutoplayIntent()
 })
 if (document.readyState === "loading") {
   document.addEventListener(
     "DOMContentLoaded",
-    () => void attemptResumePlayback(),
+    () => {
+      void attemptResumePlayback()
+      void checkAutoplayIntent()
+    },
     { once: true }
   )
 } else {
   void attemptResumePlayback()
+  void checkAutoplayIntent()
 }
 
 type ResolvedLink =

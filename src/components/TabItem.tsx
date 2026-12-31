@@ -300,7 +300,7 @@ export const TabItem = memo(function TabItem({
 
   const renderThumbnail = () => {
     const dimClass = isAsleep
-      ? "opacity-55 group-hover:opacity-95"
+      ? "grayscale opacity-60 group-hover:grayscale-0 group-hover:opacity-95"
       : "opacity-100"
 
     if (pageType === "video") {

@@ -1062,6 +1062,11 @@ function SidePanel() {
         .update(tab.groupId, { collapsed: false })
         .catch(() => {})
     }
+    if (tab.discarded && extractVideoId(tab.url || tab.pendingUrl)) {
+      await chrome.runtime
+        .sendMessage({ action: "markAutoplay", tabId: tab.id })
+        .catch(() => {})
+    }
     await chrome.windows.update(tab.windowId, { focused: true })
     await chrome.tabs.update(tab.id, { active: true })
     if (isGrouped && s.keepBrowserGroupsCollapsed) {

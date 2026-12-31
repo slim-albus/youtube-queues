@@ -35,6 +35,21 @@ let cacheSeedPromise: Promise<void> | null = null
 // Intentional duplicate tabs allowed to coexist with duplicateCheckBehavior = "focus_existing"
 const allowedDuplicateTabIds = new Map<number, string | null>()
 
+// Tabs opened/woken explicitly in foreground that should autoplay once ready
+const autoplayOnLoadTabIds = new Map<number, number>()
+const AUTOPLAY_INTENT_TTL_MS = 20_000
+
+function markTabForAutoplay(tabId: number): void {
+  autoplayOnLoadTabIds.set(tabId, Date.now() + AUTOPLAY_INTENT_TTL_MS)
+}
+
+function consumeAutoplayIntent(tabId: number): boolean {
+  const expiresAt = autoplayOnLoadTabIds.get(tabId)
+  if (!expiresAt) return false
+  autoplayOnLoadTabIds.delete(tabId)
+  return Date.now() <= expiresAt
+}
+
 // Tabs opened from a grouped YouTube tab whose final URL wasn't known yet
 const pendingExternalCheck = new Map<number, number>()
 
@@ -623,6 +638,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   unindexTab(tabId)
   managedCreations.delete(tabId)
   allowedDuplicateTabIds.delete(tabId)
+  autoplayOnLoadTabIds.delete(tabId)
   pendingExternalCheck.delete(tabId)
 })
 
@@ -1279,6 +1295,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
         if (newTab.id) {
           managedCreations.add(newTab.id)
+          markTabForAutoplay(newTab.id)
           indexTabVideo(newTab.id, request.url)
 
           if (
@@ -1362,6 +1379,18 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         sendResponse({ success: false })
       }
     })()
+    return true
+  }
+
+  // Check whether a newly opened or freshly woken tab should autoplay once mounted
+  if (request.action === "consumeAutoplayIntent" && sender.tab?.id) {
+    sendResponse({ shouldAutoplay: consumeAutoplayIntent(sender.tab.id) })
+    return true
+  }
+
+  if (request.action === "markAutoplay" && typeof request.tabId === "number") {
+    markTabForAutoplay(request.tabId)
+    sendResponse({ success: true })
     return true
   }
 
