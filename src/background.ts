@@ -1,5 +1,10 @@
 import { DislikeData, isValidVideoId } from "./lib/dislikes"
 import {
+  pruneVideoMetaCache,
+  VIDEO_META_CACHE_KEY,
+  VideoMetadata
+} from "./lib/video-metadata"
+import {
   normalizeWatchProgress,
   pruneWatchProgressMap,
   WATCH_PROGRESS_CACHE_KEY,
@@ -628,6 +633,39 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
       indexTabVideo(tabId, tabUrl)
       markTabAsUsed(tabId)
       scheduleManageRam()
+      if (extractVideoId(tabUrl)) {
+        chrome.tabs
+          .sendMessage(tabId, { action: "getVideoMetadata" })
+          .then(async (res) => {
+            const meta = res?.metadata as VideoMetadata | undefined
+            if (!meta?.videoId) return
+            const existing = await chrome.storage.local.get({
+              [VIDEO_META_CACHE_KEY]: {}
+            })
+            const map = {
+              ...((existing[VIDEO_META_CACHE_KEY] as Record<
+                string,
+                VideoMetadata
+              >) || {})
+            }
+            const prev = map[meta.videoId]
+            map[meta.videoId] = {
+              ...prev,
+              ...meta,
+              title: meta.title || prev?.title,
+              channelName: meta.channelName || prev?.channelName,
+              channelUrl: meta.channelUrl || prev?.channelUrl,
+              viewCount: meta.viewCount || prev?.viewCount,
+              publishedText: meta.publishedText || prev?.publishedText,
+              duration: meta.duration || prev?.duration,
+              fetchedAt: Date.now()
+            }
+            await chrome.storage.local.set({
+              [VIDEO_META_CACHE_KEY]: pruneVideoMetaCache(map)
+            })
+          })
+          .catch(() => {})
+      }
     }
   }
 })

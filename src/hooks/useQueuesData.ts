@@ -4,7 +4,6 @@ import { VIDEO_TITLE_CACHE_KEY } from "../lib/playlist"
 import { Queue, Tab, TabGroup, WindowSummary } from "../lib/types"
 import { debounce, extractVideoId, getYoutubePageType } from "../lib/utils"
 import {
-  parseVideoMetadataFromHtml,
   pruneVideoMetaCache,
   VIDEO_META_CACHE_KEY,
   VIDEO_META_TTL_MS,
@@ -16,7 +15,18 @@ import {
 } from "../lib/watch-progress"
 
 const AVATAR_CACHE_KEY = "ytPageImageCache"
-const MAX_CONCURRENT_META_FETCHES = 3
+const MAX_CONCURRENT_META_FETCHES = 2
+const RATE_LIMIT_COOLDOWN_MS = 10 * 60 * 1000
+
+let youtubeFetchCooldownUntil = 0
+
+function isYoutubeRateLimited(): boolean {
+  return Date.now() < youtubeFetchCooldownUntil
+}
+
+function noteYoutubeRateLimit(): void {
+  youtubeFetchCooldownUntil = Date.now() + RATE_LIMIT_COOLDOWN_MS
+}
 
 function normalizePageKey(url?: string): string | null {
   if (!url) return null
@@ -36,8 +46,13 @@ function normalizePageKey(url?: string): string | null {
 }
 
 async function fetchYoutubePageImage(url: string): Promise<string | null> {
+  if (isYoutubeRateLimited()) return null
   try {
-    const res = await fetch(url, { credentials: "omit" })
+    const res = await fetch(url, { credentials: "omit", redirect: "manual" })
+    if (res.type === "opaqueredirect" || res.status === 429 || res.status === 403) {
+      noteYoutubeRateLimit()
+      return null
+    }
     if (!res.ok) return null
     const html = await res.text()
     const ogMatch = html.match(
@@ -54,16 +69,39 @@ async function fetchYoutubePageImage(url: string): Promise<string | null> {
   return null
 }
 
+/**
+ * Fetches lightweight video info via YouTube's official oEmbed JSON endpoint
+ * (avoids scraping /watch HTML pages and triggering Google /sorry redirects).
+ */
 async function fetchYoutubeVideoMetadata(
   videoId: string
 ): Promise<VideoMetadata | null> {
+  if (isYoutubeRateLimited()) return null
   try {
-    const res = await fetch(`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`, {
-      credentials: "omit"
+    const watchUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`
+    const oembedUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent(watchUrl)}&format=json`
+    const res = await fetch(oembedUrl, {
+      credentials: "omit",
+      redirect: "manual"
     })
+    if (res.type === "opaqueredirect" || res.status === 429 || res.status === 403) {
+      noteYoutubeRateLimit()
+      return null
+    }
     if (!res.ok) return null
-    const html = await res.text()
-    return parseVideoMetadataFromHtml(videoId, html)
+    const json = (await res.json()) as {
+      title?: string
+      author_name?: string
+      author_url?: string
+    }
+    if (!json.title && !json.author_name && !json.author_url) return null
+    return {
+      videoId,
+      title: json.title?.trim() || undefined,
+      channelName: json.author_name?.trim() || undefined,
+      channelUrl: json.author_url?.trim() || undefined,
+      fetchedAt: Date.now()
+    }
   } catch {
     return null
   }
@@ -273,6 +311,12 @@ export function useQueuesData() {
           progressChange.newValue as Record<string, WatchProgressEntry>
         )
       }
+      const metaChange = changes[VIDEO_META_CACHE_KEY]
+      if (metaChange?.newValue && typeof metaChange.newValue === "object") {
+        const typed = metaChange.newValue as Record<string, VideoMetadata>
+        videoMetaCacheRef.current = typed
+        setVideoMetaMap(typed)
+      }
     }
 
     chrome.storage.onChanged.addListener(onStorageChange)
@@ -299,10 +343,24 @@ export function useQueuesData() {
 
   const persistVideoMeta = useCallback(
     (meta: VideoMetadata) => {
-      videoMetaCacheRef.current[meta.videoId] = meta
+      const prev = videoMetaCacheRef.current[meta.videoId]
+      const merged: VideoMetadata = {
+        ...prev,
+        ...meta,
+        title: meta.title || prev?.title,
+        channelName: meta.channelName || prev?.channelName,
+        channelUrl: meta.channelUrl || prev?.channelUrl,
+        viewCount: meta.viewCount || prev?.viewCount,
+        publishedText: meta.publishedText || prev?.publishedText,
+        duration: meta.duration || prev?.duration,
+        fetchedAt: Date.now()
+      }
+      videoMetaCacheRef.current[meta.videoId] = merged
       scheduleVideoMetaPersist()
-      setVideoMetaMap((prev) =>
-        prev[meta.videoId] === meta ? prev : { ...prev, [meta.videoId]: meta }
+      setVideoMetaMap((curr) =>
+        curr[meta.videoId] === merged
+          ? curr
+          : { ...curr, [meta.videoId]: merged }
       )
     },
     [scheduleVideoMetaPersist]
@@ -351,7 +409,7 @@ export function useQueuesData() {
           const fetched = await fetchYoutubeVideoMetadata(videoId)
           if (fetched) {
             persistVideoMeta(fetched)
-          } else {
+          } else if (!isYoutubeRateLimited()) {
             failedVideoMetaRef.current.add(videoId)
           }
         } finally {
@@ -374,6 +432,7 @@ export function useQueuesData() {
         (!cached.channelName || Boolean(cached.channelUrl))
       if (hasFreshFullMeta) return
       if (
+        isYoutubeRateLimited() ||
         inFlightVideoMetaRef.current.has(videoId) ||
         failedVideoMetaRef.current.has(videoId) ||
         queuedVideoMetaIdsRef.current.has(videoId)
